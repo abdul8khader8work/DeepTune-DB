@@ -1,0 +1,71 @@
+﻿name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - name: ui guards
+        run: |
+          if [ -f scripts/ui-guards.mjs ]; then npm run guards; else echo "skip: no guards yet"; fi
+
+  api:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - name: install
+        run: |
+          python -m pip install -U pip
+          pip install -r requirements-dev.txt
+      - run: python -m pytest -m "not integration" -q
+
+  ml-engine:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: packages/ml-engine } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - name: install cpu torch
+        run: |
+          python -m pip install -U pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt
+      - run: PYTHONPATH=src python -m pytest -q
+
+  docs-consistency:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: no binary blueprints tracked
+        run: |
+          if git ls-files | grep -Ei "docx|xlsx|pdf|html"; then
+            echo "::error::binary blueprint tracked in git"; exit 1
+          fi
+      - name: readme metrics match artifact
+        run: |
+          if [ -f scripts/render_metrics.py ]; then
+            python scripts/render_metrics.py --check
+          else
+            echo "skip: no render script yet"
+          fi
+
