@@ -30,6 +30,7 @@ from training.dataset import (
     apply_edge_dropout,
     concat_datasets,
     make_loader,
+    split_dataset,
 )
 from training.evaluation import evaluate_model_report
 from training.workload import (
@@ -52,19 +53,21 @@ def _build_datasets(
         tier_datasets[tier] = PlanGraphDataset.from_samples(workload.samples, catalog)
     # Validation mixes all tiers: early stopping must not compare a tier-1 model
     # against tier-3 plans, and the final model must generalise across the
-    # curriculum.
+    # curriculum. Generated 2x the target then group-split so no template
+    # straddles train/val (leakage would inflate reported rho).
     per_tier_val = max(1, val_size // 3)
-    validation = concat_datasets(
+    validation_pool = concat_datasets(
         *(
             PlanGraphDataset.from_samples(
                 generate_workload(
-                    tier, per_tier_val, seed + 100 + tier, catalog
+                    tier, per_tier_val * 2, seed + 100 + tier, catalog
                 ).samples,
                 catalog,
             )
             for tier in (1, 2, 3)
         )
     )
+    _, validation = split_dataset(validation_pool, val_size, seed + 1000, grouped=True)
     test = PlanGraphDataset.from_samples(
         generate_workload(3, test_size, seed + 202, catalog).samples, catalog
     )

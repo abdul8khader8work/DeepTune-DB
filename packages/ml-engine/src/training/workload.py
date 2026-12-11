@@ -297,6 +297,9 @@ def generate_workload(
         raise ValueError("count must be non-negative")
     schema = catalog or build_demo_catalog()
     rng = random.Random(seed)
+    # A1: template provenance for grouped splits — every sample from one
+    # generate_workload call shares the tier+seed template id.
+    template_id = f"t{tier}-{seed}"
     samples: list[WorkloadSample] = []
     for index in range(count):
         root = _BUILDERS[tier](schema, rng)
@@ -305,6 +308,7 @@ def generate_workload(
             WorkloadSample(
                 query_id=f"t{tier}-{seed}-{index:05d}",
                 tier=tier,
+                template_id=template_id,
                 plan=payload,
                 execution_time_ms=milliseconds,
             )
