@@ -20,6 +20,15 @@ export type RunState =
 
 export type EngineBackend = "gnn" | "heuristic";
 
+export type ResultSource = "live" | "golden_path";
+
+export interface FieldBasis {
+  storage: string;
+  write_impact: string;
+  confidence: string;
+  predicted_speedup: string;
+}
+
 export interface ApiErrorDetail {
   error_code: string;
   message: string;
@@ -155,12 +164,15 @@ export interface IndexRecommendation {
   write_impact_percentage: number;
   confidence_score: number;
   explanation: string;
+  basis?: FieldBasis;
 }
 
 export interface AnalysisResult {
   run_id: string;
   status: "completed" | "failed";
   engine: EngineBackend;
+  source?: ResultSource;
+  source_note?: string | null;
   original_metrics: Record<string, number>;
   optimized_metrics: Record<string, number>;
   original_dag: DAGNode[];
@@ -168,6 +180,10 @@ export interface AnalysisResult {
   edges: DAGEdge[];
   original_edges: DAGEdge[];
   recommendations: IndexRecommendation[];
+  plan_provenance?: {
+    hypopg: number;
+    offline_builder: number;
+  };
   attention: AttentionHotspot[];
   symbolic_trace: string[];
   rejected_candidates: RejectedCandidate[];

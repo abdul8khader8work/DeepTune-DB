@@ -12,7 +12,12 @@ import math
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
-from src.schemas.analysis import DAGEdge, DAGNode, IndexRecommendation
+from src.schemas.analysis import (
+    DAGEdge,
+    DAGNode,
+    FieldBasis,
+    IndexRecommendation,
+)
 from src.schemas.connections import TableSchema
 
 # PlanGraph numeric feature block: [est_rows, actual_rows, cost, bytes,
@@ -180,6 +185,12 @@ def to_recommendations(report: Any, run_id: str) -> list[IndexRecommendation]:
                 write_impact_percentage=round(float(item.write_impact_percentage), 1),
                 confidence_score=round(float(item.confidence_score), 2),
                 explanation=item.explanation,
+                basis=FieldBasis(
+                    storage="heuristic_estimate",
+                    write_impact="heuristic_estimate",
+                    confidence="heuristic_estimate",
+                    predicted_speedup="model_prediction",
+                ),
             )
         )
     return mapped

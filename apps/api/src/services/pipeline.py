@@ -23,6 +23,7 @@ from src.schemas.analysis import (
     DAGEdge,
     DAGNode,
     IndexRecommendation,
+    PlanProvenance,
     QueryAnalysisRequest,
     RejectedCandidate,
 )
@@ -42,6 +43,19 @@ from src.services.sql_guard import SqlValidationError, validate_sql
 from src.services.mock_demo import golden_result
 
 logger = logging.getLogger(__name__)
+
+
+def _is_infrastructure_failure(exc: Exception) -> bool:
+    """Only server-side faults may fall back to the golden path.
+
+    A malformed query, an unknown connection, or bad credentials are the
+    user's problem and must surface as an error, even in demo mode.
+    """
+    if isinstance(exc, SqlValidationError):
+        return False
+    if isinstance(exc, ApiError):
+        return exc.status_code >= 500
+    return True  # unexpected fault — infrastructure, not user input
 
 
 @dataclass(frozen=True)
@@ -67,6 +81,8 @@ class Stage:
     rejected: list[RejectedCandidate] = field(default_factory=list)
     speedup: float = 1.0
     symbolic_count: int = 0
+    hypopg_count: int = 0
+    offline_builder_count: int = 0
 
 
 def _metrics(cost: float, time_ms: float) -> dict[str, float]:
@@ -163,20 +179,18 @@ async def _prefetch_hypothetical_plans(
     schema: list[TableSchema],
     goal: str,
     deps: PipelineDeps,
-) -> dict[str, dict[str, object]]:
+) -> tuple[dict[str, dict[str, object]], int]:
     """Task 3: hand the GNN the plan PostgreSQL would pick after the index.
 
-    The engine enumerates every configuration it can reach; this fetches the
-    matching QEPs through ``hypopg`` *before* the beam runs, so the beam scores
-    post-index plans instead of the baseline with a heuristic discount. A
-    missing shadow database yields an empty cache and the beam falls back to its
-    offline plan builder.
+    Returns ``(plans, requested_count)`` where ``requested_count`` is the number
+    of plan requests the engine generated and ``len(plans)`` is how many were
+    actually cached from hypopg. The difference is the offline-builder fallback.
     """
     settings = deps.settings
     if not settings.shadow_dsn or not settings.shadow_validate:
-        return {}
+        return {}, 0
     if settings.hypopg_prefetch_limit <= 0:
-        return {}
+        return {}, 0
     try:
         requests = await asyncio.to_thread(
             deps.engine.optimizer.plan_requests,
@@ -187,9 +201,9 @@ async def _prefetch_hypothetical_plans(
         )
     except Exception:  # noqa: BLE001 - prefetch is an optimisation, not a contract
         logger.exception("Could not enumerate hypothetical plans for run %s", run_id)
-        return {}
+        return {}, 0
     if not requests:
-        return {}
+        return {}, 0
 
     await deps.runs.update(
         run_id,
@@ -201,7 +215,7 @@ async def _prefetch_hypothetical_plans(
         conn = await connect_shadow(settings)
     except ShadowUnavailable as exc:
         logger.info("Hypothetical plans unavailable for run %s: %s", run_id, exc)
-        return {}
+        return {}, len(requests)
     try:
         plans = await prefetch_configurations(
             conn,
@@ -218,7 +232,7 @@ async def _prefetch_hypothetical_plans(
         len(plans),
         len(requests),
     )
-    return plans
+    return plans, len(requests)
 
 
 async def _engine_stage(
@@ -241,9 +255,16 @@ async def _engine_stage(
     if not deps.engine.available:
         return fallback
 
-    candidate_qeps = await _prefetch_hypothetical_plans(
+    candidate_qeps, requested_count = await _prefetch_hypothetical_plans(
         run_id, validated.sql, schema, request.optimization_goal, deps
     )
+    prefetched_count = len(candidate_qeps)
+    offline_builder_count = max(0, requested_count - prefetched_count)
+    if offline_builder_count > 0:
+        # Will be appended to trace after engine outcome is known.
+        _offline_trace = [f"{offline_builder_count} candidate plan(s) came from the offline builder, not hypopg."]
+    else:
+        _offline_trace = []
 
     await deps.runs.update(
         run_id,
@@ -285,51 +306,40 @@ async def _engine_stage(
         ),
         engine="gnn",
         attention=_attention_list(outcome),
-        trace=list(outcome.trace),
+        trace=list(outcome.trace) + _offline_trace,
         rejected=[
             RejectedCandidate(description=str(item.description), reason=str(item.reason))
             for item in outcome.rejected
         ],
         speedup=round(outcome.speedup, 2),
         symbolic_count=outcome.symbolic_candidate_count,
+        hypopg_count=prefetched_count,
+        offline_builder_count=offline_builder_count,
     )
 
 
 async def execute(run_id: str, request: QueryAnalysisRequest, deps: PipelineDeps) -> None:
     try:
         await _execute(run_id, request, deps)
-    except SqlValidationError as exc:
-        if deps.settings.demo_mode:
+    except Exception as exc:
+        if deps.settings.demo_mode and _is_infrastructure_failure(exc):
             logger.warning(
-                "Demo mode: SQL validation failed for run %s, serving golden path: %s",
+                "Demo mode: infrastructure failure for run %s (%s); "
+                "serving labelled reference run",
                 run_id,
-                exc,
+                exc.__class__.__name__,
             )
             await deps.runs.complete(run_id, golden_result(run_id), [])
             return
-        await deps.runs.fail(run_id, str(exc))
-    except ApiError as exc:
-        if deps.settings.demo_mode:
-            logger.warning(
-                "Demo mode: API error for run %s, serving golden path: %s",
-                run_id,
-                exc,
+        if isinstance(exc, SqlValidationError):
+            await deps.runs.fail(run_id, str(exc))
+        elif isinstance(exc, ApiError):
+            await deps.runs.fail(run_id, exc.message)
+        else:
+            logger.exception("Analysis run %s failed unexpectedly", run_id)
+            await deps.runs.fail(
+                run_id, "Analysis failed. Check the API logs for the error class."
             )
-            await deps.runs.complete(run_id, golden_result(run_id), [])
-            return
-        await deps.runs.fail(run_id, exc.message)
-    except Exception:  # pragma: no cover - defensive boundary
-        logger.exception("Analysis run %s failed unexpectedly", run_id)
-        if deps.settings.demo_mode:
-            logger.warning(
-                "Demo mode: unexpected failure for run %s, serving golden path",
-                run_id,
-            )
-            await deps.runs.complete(run_id, golden_result(run_id), [])
-            return
-        await deps.runs.fail(
-            run_id, "Analysis failed. Check the API logs for the error class."
-        )
 
 
 async def _execute(
@@ -418,11 +428,16 @@ async def _execute(
         engine=stage.engine,
         original_metrics=_metrics(baseline.total_cost, baseline.execution_time_ms),
         optimized_metrics=optimized_metrics,
+        optimized_metrics_basis=("measured" if shadow_dag is not None else "model_prediction"),
         original_dag=stage.original_nodes or original_dag.nodes,
         optimized_dag=optimized_nodes,
         edges=edges,
         original_edges=original_dag.edges,
         recommendations=validated_recommendations,
+        plan_provenance=PlanProvenance(
+            hypopg=stage.hypopg_count,
+            offline_builder=stage.offline_builder_count,
+        ),
         attention=stage.attention,
         symbolic_trace=stage.trace,
         rejected_candidates=stage.rejected,

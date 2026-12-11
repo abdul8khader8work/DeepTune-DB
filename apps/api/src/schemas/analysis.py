@@ -55,6 +55,32 @@ class DAGEdge(StrictModel):
     rows_transferred: int
 
 
+ResultSource = Literal["live", "golden_path"]
+
+MetricBasis = Literal[
+    "measured",        # EXPLAIN ANALYZE on a real database
+    "planner_estimate",  # plain EXPLAIN, cost units only
+    "model_prediction",  # GNN forward pass
+    "heuristic_estimate",  # closed-form formula, nothing executed
+]
+
+
+class FieldBasis(StrictModel):
+    """Which numbers on a recommendation are measured vs estimated."""
+
+    storage: MetricBasis = "heuristic_estimate"
+    write_impact: MetricBasis = "heuristic_estimate"
+    confidence: MetricBasis = "heuristic_estimate"
+    predicted_speedup: MetricBasis = "model_prediction"
+
+
+class PlanProvenance(StrictModel):
+    """How many candidate plans came from hypopg vs the offline builder."""
+
+    hypopg: int = 0
+    offline_builder: int = 0
+
+
 class IndexRecommendation(StrictModel):
     id: str
     sql_statement: str
@@ -66,6 +92,7 @@ class IndexRecommendation(StrictModel):
     write_impact_percentage: float
     confidence_score: float
     explanation: str
+    basis: FieldBasis = Field(default_factory=FieldBasis)
 
 
 class AttentionHotspot(StrictModel):
@@ -91,13 +118,17 @@ class AnalysisResult(StrictModel):
     run_id: str
     status: Literal["completed", "failed"]
     engine: EngineBackend = "heuristic"
+    source: ResultSource = "live"
+    source_note: str | None = None
     original_metrics: dict[str, float]
     optimized_metrics: dict[str, float]
+    optimized_metrics_basis: MetricBasis = "measured"
     original_dag: list[DAGNode]
     optimized_dag: list[DAGNode]
     edges: list[DAGEdge]
     original_edges: list[DAGEdge] = []
     recommendations: list[IndexRecommendation]
+    plan_provenance: PlanProvenance = Field(default_factory=PlanProvenance)
     attention: list[AttentionHotspot] = []
     symbolic_trace: list[str] = []
     rejected_candidates: list[RejectedCandidate] = []

@@ -86,8 +86,11 @@ export function RecommendCard() {
             Recommended Action
           </h2>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <Badge variant={recommendation ? "ok" : "muted"}>
-              Confidence {confidence}%
+            <Badge
+              variant={recommendation ? "ok" : "muted"}
+              title="Heuristic score from index width. Not a calibrated probability."
+            >
+              Heuristic {confidence}%
             </Badge>
             <span className="truncate text-[10px] text-content-tertiary">
               {recommendation
@@ -121,6 +124,11 @@ export function RecommendCard() {
               ? `Write amplification +${recommendation.write_impact_percentage.toFixed(1)}% · estimated size +${formatBytes(recommendation.storage_overhead_bytes)}`
               : "Write amplification +2.1% · estimated size +0.4%"}
           </p>
+          {recommendation?.basis?.storage === "heuristic_estimate" && (
+            <Badge variant="muted" className="text-[10px]">
+              Estimate · closed-form formula, nothing executed
+            </Badge>
+          )}
         </div>
       </ScrollArea>
 

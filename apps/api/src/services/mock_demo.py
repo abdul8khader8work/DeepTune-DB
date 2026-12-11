@@ -22,7 +22,9 @@ from src.schemas.analysis import (
     AttentionHotspot,
     DAGEdge,
     DAGNode,
+    FieldBasis,
     IndexRecommendation,
+    PlanProvenance,
 )
 
 #: Hardcoded golden-path payload. Matches a verified live run.
@@ -45,6 +47,12 @@ GOLDEN_RECOMMENDATION = IndexRecommendation(
         "Golden-path demo data: 1 equality predicate on "
         "public.order_items.product_id. Measured against a real index in "
         "the shadow database before it is shown as a recommendation."
+    ),
+    basis=FieldBasis(
+        storage="heuristic_estimate",
+        write_impact="heuristic_estimate",
+        confidence="heuristic_estimate",
+        predicted_speedup="model_prediction",
     ),
 )
 
@@ -114,10 +122,10 @@ GOLDEN_ATTENTION = [
 ]
 
 GOLDEN_SYMBOLIC_TRACE = [
-    "Symbolic pruning: 1 candidate survived (order_items.product_id equality).",
-    "GATv2 beam search: width 10, 1 configuration scored.",
-    "latency de-transform: Duan smearing S=1.0813.",
-    "Shadow validation: real index built, median-of-5 measured 183.34x.",
+    "Reference run: idx_order_items_product_id on public.order_items (product_id).",
+    "Reference measurement: 12.284 ms -> 0.067 ms, median-of-5, real shadow index.",
+    "Reference de-transform: Duan smearing S=1.0813.",
+    "This request did not reproduce those steps.",
 ]
 
 GOLDEN_REJECTED: list = []
@@ -128,14 +136,21 @@ def golden_result(run_id: str | None = None) -> AnalysisResult:
     return AnalysisResult(
         run_id=run_id or GOLDEN_RUN_ID,
         status="completed",
-        engine="gnn",
+        engine="heuristic",
+        source="golden_path",
+        source_note=(
+            "Pre-recorded reference run. No query was executed, no GNN forward "
+            "pass ran, and no index was built for this request."
+        ),
         original_metrics={"cost": 2383.0, "time_ms": 12.284},
         optimized_metrics={"cost": 88.91, "time_ms": 0.067},
+        optimized_metrics_basis="measured",
         original_dag=GOLDEN_ORIGINAL_NODES,
         optimized_dag=GOLDEN_OPTIMIZED_NODES,
         edges=GOLDEN_EDGES,
         original_edges=GOLDEN_ORIGINAL_EDGES,
         recommendations=[GOLDEN_RECOMMENDATION],
+        plan_provenance=PlanProvenance(hypopg=0, offline_builder=0),
         attention=GOLDEN_ATTENTION,
         symbolic_trace=GOLDEN_SYMBOLIC_TRACE,
         rejected_candidates=GOLDEN_REJECTED,

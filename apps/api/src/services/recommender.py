@@ -10,7 +10,11 @@ from uuid import uuid4
 
 from sqlglot import exp
 
-from src.schemas.analysis import IndexRecommendation, OptimizationGoal
+from src.schemas.analysis import (
+    FieldBasis,
+    IndexRecommendation,
+    OptimizationGoal,
+)
 from src.schemas.connections import TableSchema
 from src.services.sql_guard import ValidatedSql
 
@@ -155,6 +159,7 @@ def recommend_indexes(
         if not columns:
             continue
 
+        # ESTIMATE: closed-form, nothing executed.
         score = (
             len(bucket.equality) * 3
             + len(bucket.join) * 2
@@ -167,9 +172,11 @@ def recommend_indexes(
             f"({', '.join(_quote(column) for column in columns)})"
         )
         rows = max(table.row_estimate, 0)
+        # ESTIMATE: closed-form, nothing executed.
         storage = rows * (8 * len(columns) + 6)
         has_join = bool(bucket.join)
 
+        # ESTIMATE: closed-form, nothing executed.
         candidate = IndexRecommendation(
             id=str(uuid4()),
             sql_statement=sql,
@@ -190,6 +197,12 @@ def recommend_indexes(
                 f"{len(bucket.range)} range predicate(s). Measured against a real "
                 f"index in the shadow database before it is shown as a "
                 f"recommendation."
+            ),
+            basis=FieldBasis(
+                storage="heuristic_estimate",
+                write_impact="heuristic_estimate",
+                confidence="heuristic_estimate",
+                predicted_speedup="heuristic_estimate",
             ),
         )
         candidates.append((score, candidate))
