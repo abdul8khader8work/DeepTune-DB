@@ -49,6 +49,7 @@ Thumbs.db
 # Agent working material — kept secret from GitHub
 docs/
 QU/
+AGENTS.md
 apps/api/.env
 apps/web/.env.local
 *.log
