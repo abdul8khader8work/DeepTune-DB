@@ -38,6 +38,7 @@ from src.services.maintenance import refresh_table_statistics
 from src.services.recommender import recommend_indexes
 from src.services.runs import RecommendationState, RunRegistry
 from src.services.sql_guard import SqlValidationError, validate_sql
+from src.services.stats import bootstrap_median_ci
 from src.services.write_probe import probe_write_impact
 
 #: Golden-path fallback for live demos (Patch File Final).
@@ -410,7 +411,7 @@ async def _execute(
             80,
             "Building candidate indexes in the shadow database…",
         )
-        validated_recommendations, shadow_dag, shadow_metrics, cheap_stable = (
+        validated_recommendations, shadow_dag, shadow_metrics, cheap_stable, reval_traces = (
             await _validate_candidates(
                 validated.sql,
                 stage.recommendations,
@@ -420,6 +421,7 @@ async def _execute(
             )
         )
         plan_stable = plan_stable and cheap_stable
+        stage.trace.extend(reval_traces)
         if shadow_dag is not None:
             optimized_nodes = shadow_dag.nodes
             edges = shadow_dag.edges
@@ -477,18 +479,21 @@ async def _validate_candidates(
     fallback_metrics: dict[str, float],
     baseline_fingerprint: str = "",
 ) -> tuple[
-    list[IndexRecommendation], Dag | None, dict[str, float], bool
+    list[IndexRecommendation], Dag | None, dict[str, float], bool, list[str]
 ]:
     try:
         conn = await connect_shadow(settings)
     except ShadowUnavailable as exc:
         logger.warning("Shadow validation skipped: %s", exc)
-        return candidates, None, fallback_metrics, True
+        return candidates, None, fallback_metrics, True, []
 
     validated: list[IndexRecommendation] = []
     best_plan = None
     best_time: float | None = None
     best_cost = 0.0
+    best_idx: int | None = None
+    best_speedup = 1.0
+    trace_lines: list[str] = []
 
     # A2 cheap stability check: one plain EXPLAIN before building any index,
     # compare its fingerprint to the baseline's. Catches stats drift between
@@ -561,6 +566,8 @@ async def _validate_candidates(
                 best_time = outcome.execution_time_ms
                 best_cost = outcome.total_cost
                 best_plan = outcome.plan
+                best_idx = len(validated) - 1
+                best_speedup = speedup
 
         # A2 strict stability check: re-measure baseline after shadow index drop
         # to catch drift across the whole measurement window.
@@ -574,13 +581,51 @@ async def _validate_candidates(
                     )
             except (asyncpg.PostgresError, ValueError):
                 pass  # cannot re-check; keep existing cheap_stable
+
+        # A3 winner revalidation: independently re-measure the best candidate
+        # with a fresh median-of-N run; absence is honest (fields stay None).
+        if settings.revalidate_winner and best_idx is not None:
+            try:
+                best_candidate = validated[best_idx]
+                second = await validate_index(
+                    conn,
+                    sql_query,
+                    best_candidate.sql_statement,
+                    settings.explain_timeout_ms,
+                    settings.revalidate_runs,
+                    table_name=best_candidate.target_table,
+                )
+                revalidated = (
+                    second.baseline_execution_time_ms / second.execution_time_ms
+                    if second.execution_time_ms > 0
+                    else 1.0
+                )
+                validated[best_idx] = best_candidate.model_copy(
+                    update={
+                        "revalidated_speedup_factor": round(revalidated, 2),
+                        "validated_ci95": bootstrap_median_ci(second.samples_ms),
+                        "measurement_stable": second.baseline_stable,
+                    }
+                )
+                trace_lines.append(
+                    f"winner re-measured independently: {revalidated:.2f}x "
+                    f"(selection pass reported {best_speedup:.2f}x)"
+                )
+            except (asyncpg.PostgresError, HypotheticalPlanError, ValueError):
+                pass  # absence is honest; fields stay None
     finally:
         await conn.close()
 
     if not validated:
-        return candidates, None, fallback_metrics, cheap_stable
+        return candidates, None, fallback_metrics, cheap_stable, trace_lines
 
     if best_plan is None:
-        return validated, None, fallback_metrics, cheap_stable
+        return validated, None, fallback_metrics, cheap_stable, trace_lines
 
-    return validated, build_dag(best_plan), _metrics(best_cost, best_time or 0.0), cheap_stable
+    return (
+        validated,
+        build_dag(best_plan),
+        _metrics(best_cost, best_time or 0.0),
+        cheap_stable,
+        trace_lines,
+    )

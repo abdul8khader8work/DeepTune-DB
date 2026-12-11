@@ -93,6 +93,9 @@ class IndexRecommendation(StrictModel):
     confidence_score: float
     explanation: str
     basis: FieldBasis = Field(default_factory=FieldBasis)
+    revalidated_speedup_factor: float | None = None
+    validated_ci95: tuple[float, float] | None = None
+    measurement_stable: bool = True
 
 
 class AttentionHotspot(StrictModel):

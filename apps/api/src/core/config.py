@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # --- A2: plan stability --------------------------------------------------
     strict_stability: bool = False      # re-measure baseline after shadow drop
 
+    # --- A3: winner revalidation --------------------------------------------
+    revalidate_winner: bool = False     # doubles winner measurement cost
+    revalidate_runs: int = 9            # median-of-9 for independent re-measure
+
     # --- Patch 3: in-memory cache (no Redis, no external service) ------------
     cache_maxsize: int = Field(default=256, ge=1, le=100_000)
     cache_ttl_seconds: int = Field(default=300, ge=0, le=86_400)
