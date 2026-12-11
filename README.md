@@ -101,13 +101,30 @@ See `docs/phase-2-backend-api.md` for the endpoint table and reviewer checklist.
   `CREATE INDEX CONCURRENTLY` text is emitted.
 - **Training:** Huber loss, AdamW, cosine warm restarts, edge dropout, and the 1–20 / 21–50 / 51+
   curriculum. Validation uses MAE, RMSE, Spearman ρ, and median Q-error — never accuracy.
-- **Measured result:** the shipped residual checkpoint (96,514 parameters) reaches **ρ = 0.961**,
-  MAE 141 ms, and median Q-error 1.11 on the held-out synthetic test split. Weights stay
-  git-ignored.
+- **Measured result:** see the generated metrics table below — rendered from
+  `artifacts/metrics.json` by `python scripts/render_metrics.py`. CI runs the same script with
+  `--check`, so editing a number by hand fails the build. Weights stay git-ignored.
 - **ONNX inference:** `make ml-export` writes `weights/demo-final.onnx` (opset 17, 400 KB) after
-  proving parity against the PyTorch forward; the API then scores plans through onnxruntime in
-  **0.28 ms** median per plan instead of 3.8 ms. The export is a hand-written, shape-polymorphic
-  mirror of the GATv2 forward because a naive trace silently bakes the graph size in.
+  proving parity against the PyTorch forward; the API then scores plans through onnxruntime in a
+  fraction of the PyTorch forward's time (see the generated metrics table). The export is a
+  hand-written, shape-polymorphic mirror of the GATv2 forward because a naive trace silently bakes
+  the graph size in.
+
+<!-- BEGIN GENERATED METRICS -->
+| metric | value |
+|---|---|
+| Spearman ρ (test, random split) | 0.9609 |
+| Spearman ρ (tier 3) | 0.956 |
+| MAE | 140.72 ms |
+| median Q-error | 1.113 |
+| Duan smearing S | 1.0813 |
+| parameters | 96,514 |
+| ONNX median inference | 0.28 ms |
+| tests (api / ml-engine) | 126 / 110 |
+<!-- END GENERATED METRICS -->
+
+> All latency and quality numbers above are generated from `artifacts/metrics.json`; do not edit
+> the table directly.
 
 See `docs/phase-3-ml-engine.md` for the graph contract, pruning table, and full metrics.
 
@@ -162,7 +179,7 @@ DeepTune-DB/
 │       ├── src/db/           # metadata, target, shadow, run archive
 │       ├── src/services/     # sqlglot guard, EXPLAIN, DAG, engine bridge, pipeline
 │       ├── src/schemas/      # strict Pydantic contracts
-│       └── tests/            # 68 unit/contract tests
+│       └── tests/            # API unit/contract tests
 ├── packages/
 │   └── ml-engine/            # PyTorch/PyG engine (Phase 3)
 │       ├── src/parsers/      # EXPLAIN JSON -> PyG graph
@@ -170,7 +187,7 @@ DeepTune-DB/
 │       ├── src/search/       # symbolic pruning + beam search
 │       ├── src/training/     # workload, datasets, metrics, CLIs
 │       ├── src/inference.py  # PlanOptimizer facade for Phase 4
-│       └── tests/            # 79 engine and boundary tests
+│       └── tests/            # engine and boundary tests
 ├── infra/                    # Postgres init, hypopg shadow DB, nginx
 ├── docs/                     # phase records + docs/blueprints/ (source-of-truth specs)
 ├── docker-compose.yml        # metadata + target + shadow + api + web + nginx
@@ -245,7 +262,7 @@ cd apps/api
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements-dev.txt
 .venv/Scripts/python -m pip install -r requirements-ml.txt   # torch + PyG + onnxruntime (CPU)
-.venv/Scripts/python -m pytest                                # 68 tests
+.venv/Scripts/python -m pytest                                # run the suite
 .venv/Scripts/python -m uvicorn src.main:app --reload --port 8000
 ```
 
@@ -259,7 +276,7 @@ containers. On POSIX use `.venv/bin/python` instead of `.venv/Scripts/python`.
 cd packages/ml-engine
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements-dev.txt
-.venv/Scripts/python -m pytest                         # 79 tests
+.venv/Scripts/python -m pytest                         # run the suite
 PYTHONPATH=src .venv/Scripts/python -m training.train \
   --epochs 120 --train-per-tier 1500 1700 1800 \
   --val-size 150 --test-size 200 --out weights/demo-final.pt
@@ -310,7 +327,8 @@ Exactly four button variants are permitted: **Primary**, **Secondary**, **Ghost*
 ## Roadmap
 
 All four planned phases are complete: the design system, the secured FastAPI backend, the
-neuro-symbolic engine (ρ = 0.97 on held-out tier-3 plans), and the integration that connects them.
+neuro-symbolic engine (held-out tier-3 Spearman ρ is reported in the generated metrics table), and
+the integration that connects them.
 
 Natural next steps, none of which are required for the current scope:
 

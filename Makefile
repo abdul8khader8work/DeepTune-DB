@@ -24,7 +24,7 @@ ML_DIR  := packages/ml-engine
 
 .PHONY: install dev build lint typecheck clean api-install api-test api-run \
 	ml-install ml-test ml-train ml-train-full ml-eval ml-export \
-	up down logs logs-web
+	metrics up down logs logs-web
 
 install:
 	cd apps/web && npm install
@@ -82,6 +82,16 @@ ml-eval:
 # artifact sits next to the checkpoint. The .onnx file is git-ignored like the .pt.
 ml-export:
 	cd $(ML_DIR) && $(ENV_PATH) $(PYTHON) -m training.export_onnx --checkpoint weights/demo-final.pt --out weights/demo-final.onnx
+
+# Refresh the test counts, then regenerate the README metrics block from
+# artifacts/metrics.json. Quality numbers come from the checkpoint; this target
+# only keeps the "tests" row honest. CI runs `python scripts/render_metrics.py
+# --check` and fails if a number was edited by hand.
+metrics:
+	cd $(API_DIR) && $(PYTHON) -m pytest -q
+	cd $(ML_DIR) && $(ENV_PATH) $(PYTHON) -m pytest -q
+	$(BASE_PYTHON) scripts/collect_metrics.py
+	$(BASE_PYTHON) scripts/render_metrics.py
 
 up:
 	docker compose up -d --build

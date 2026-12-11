@@ -1,0 +1,13 @@
+﻿{
+  "generated_at": "2026-12-11T00:00:00Z",
+  "checkpoint": "demo-final.pt",
+  "split_method": "random",
+  "spearman_rho_test": 0.9609,
+  "spearman_rho_tier3": 0.956,
+  "mae_ms": 140.72,
+  "median_q_error": 1.113,
+  "smearing_factor": 1.0813,
+  "parameters": 96514,
+  "onnx_median_ms": 0.28,
+  "tests": { "api": 126, "ml_engine": 110 }
+}
