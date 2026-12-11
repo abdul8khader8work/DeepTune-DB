@@ -43,6 +43,9 @@ class ValidationResult:
     plan: dict
     index_size_bytes: int = 0          # measured, exact (pg_relation_size)
     table_size_bytes: int = 0          # measured, exact (pg_relation_size)
+    baseline_stable: bool = True       # A2: plan fingerprint stable across baseline runs
+    baseline_recheck_ms: float | None = None  # strict opt-in re-measure
+    samples_ms: tuple[float, ...] = ()       # needed by A4a
 
 
 #: Long enough to be unique inside the shadow DB, short enough for the 63-byte
@@ -170,6 +173,8 @@ async def validate_index(
         plan=after.result.plan,
         index_size_bytes=index_size,
         table_size_bytes=table_size,
+        baseline_stable=baseline.plan_stable,
+        samples_ms=baseline.samples_ms,
     )
 
 

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 import asyncpg
 
+from src.services.plan_signature import plan_fingerprint
+
 logger = logging.getLogger(__name__)
 
 #: Patch 2: run the baseline five times, drop the fastest and slowest sample,
@@ -21,6 +23,7 @@ class ExplainResult:
     execution_time_ms: float
     total_cost: float
     root_rows: int
+    fingerprint: str = ""
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,8 @@ class SteadyStateResult:
     samples_ms: tuple[float, ...]
     kept_ms: tuple[float, ...]
     discarded_ms: tuple[float, ...]
+    plan_stable: bool = True
+    fingerprints: tuple[str, ...] = ()
 
 
 def _decode_payload(raw: object) -> list[dict]:
@@ -58,6 +63,7 @@ def result_from_payload(raw: object) -> ExplainResult:
         execution_time_ms=float(top.get("Execution Time", 0.0)),
         total_cost=float(plan.get("Total Cost", 0.0)),
         root_rows=int(plan.get("Actual Rows", plan.get("Plan Rows", 0)) or 0),
+        fingerprint=plan_fingerprint(plan),
     )
 
 
@@ -121,6 +127,15 @@ async def explain_steady_state(
 
     chosen, kept, discarded = _select_median(results)
     samples_ms = tuple(item.execution_time_ms for item in results)
+    fingerprints = tuple(item.fingerprint for item in results)
+    stable = len(set(fingerprints)) <= 1
+    if not stable:
+        logger.warning(
+            "plan flipped across %d samples (%d distinct shapes); "
+            "latency comparison is confounded",
+            count,
+            len(set(fingerprints)),
+        )
     logger.info(
         "steady-state baseline: runs=%d samples=%s discarded=%s median=%.3f ms",
         count,
@@ -133,4 +148,6 @@ async def explain_steady_state(
         samples_ms=samples_ms,
         kept_ms=tuple(item.execution_time_ms for item in kept),
         discarded_ms=tuple(item.execution_time_ms for item in discarded),
+        plan_stable=stable,
+        fingerprints=fingerprints,
     )

@@ -129,6 +129,7 @@ class AnalysisResult(StrictModel):
     original_edges: list[DAGEdge] = []
     recommendations: list[IndexRecommendation]
     plan_provenance: PlanProvenance = Field(default_factory=PlanProvenance)
+    plan_stable: bool = True
     attention: list[AttentionHotspot] = []
     symbolic_trace: list[str] = []
     rejected_candidates: list[RejectedCandidate] = []

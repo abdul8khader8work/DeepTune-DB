@@ -41,7 +41,7 @@ async def test_shadow_unavailable_falls_back_to_baseline(
 
     monkeypatch.setattr(pipeline, "connect_shadow", fail_connect)
 
-    recommendations, shadow_dag, metrics = await pipeline._validate_candidates(
+    recommendations, shadow_dag, metrics, _stable = await pipeline._validate_candidates(
         "SELECT * FROM orders",
         [RECOMMENDATION],
         settings,
@@ -51,6 +51,7 @@ async def test_shadow_unavailable_falls_back_to_baseline(
     assert recommendations == [RECOMMENDATION]
     assert shadow_dag is None
     assert metrics == METRICS
+    assert _stable is True
 
 
 async def test_heuristic_stage_reports_null_attention(

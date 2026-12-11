@@ -31,7 +31,7 @@ from src.schemas.connections import TableSchema
 from src.services import ml
 from src.services.dag import Dag, build_dag
 from src.services.engine import EngineBundle
-from src.services.explain import explain_steady_state
+from src.services.explain import explain_analyze, explain_steady_state
 from src.services.hypothetical import HypotheticalPlanError, prefetch_configurations
 from src.services.introspection import fetch_schema
 from src.services.maintenance import refresh_table_statistics
@@ -369,14 +369,15 @@ async def _execute(
             f"(median of {settings.explain_measurement_runs} runs)…",
         )
         try:
-            baseline = (
-                await explain_steady_state(
-                    conn,
-                    validated.sql,
-                    settings.explain_timeout_ms,
-                    settings.explain_measurement_runs,
-                )
-            ).result
+            baseline_steady = await explain_steady_state(
+                conn,
+                validated.sql,
+                settings.explain_timeout_ms,
+                settings.explain_measurement_runs,
+            )
+            baseline = baseline_steady.result
+            baseline_fingerprint = baseline.fingerprint
+            baseline_plan_stable = baseline_steady.plan_stable
             schema = await fetch_schema(conn)
         except asyncpg.PostgresError as exc:
             logger.warning("Target EXPLAIN failed: %s", exc.__class__.__name__)
@@ -398,6 +399,10 @@ async def _execute(
     validated_recommendations = stage.recommendations
     edges = stage.edges
 
+    # A2: plan stability — baseline SteadyStateResult.plan_stable is the default;
+    # the cheap check in _validate_candidates may refine it.
+    plan_stable = baseline_plan_stable
+
     if stage.recommendations and settings.shadow_dsn and settings.shadow_validate:
         await runs.update(
             run_id,
@@ -405,20 +410,28 @@ async def _execute(
             80,
             "Building candidate indexes in the shadow database…",
         )
-        validated_recommendations, shadow_dag, shadow_metrics = (
+        validated_recommendations, shadow_dag, shadow_metrics, cheap_stable = (
             await _validate_candidates(
                 validated.sql,
                 stage.recommendations,
                 settings,
                 stage.optimized_metrics,
+                baseline_fingerprint,
             )
         )
+        plan_stable = plan_stable and cheap_stable
         if shadow_dag is not None:
             optimized_nodes = shadow_dag.nodes
             edges = shadow_dag.edges
             optimized_metrics = shadow_metrics
     elif stage.recommendations:
         logger.info("Shadow validation disabled; returning unvalidated candidates")
+
+    if not plan_stable:
+        stage.trace.append(
+            "plan fingerprint changed between baseline and validation; "
+            "speedup may be confounded."
+        )
 
     await runs.update(
         run_id, "gnn_inference", 95, "Assembling explainability and recommendations…"
@@ -439,6 +452,7 @@ async def _execute(
             hypopg=stage.hypopg_count,
             offline_builder=stage.offline_builder_count,
         ),
+        plan_stable=plan_stable,
         attention=stage.attention,
         symbolic_trace=stage.trace,
         rejected_candidates=stage.rejected,
@@ -461,17 +475,35 @@ async def _validate_candidates(
     candidates: list[IndexRecommendation],
     settings: Settings,
     fallback_metrics: dict[str, float],
-) -> tuple[list[IndexRecommendation], Dag | None, dict[str, float]]:
+    baseline_fingerprint: str = "",
+) -> tuple[
+    list[IndexRecommendation], Dag | None, dict[str, float], bool
+]:
     try:
         conn = await connect_shadow(settings)
     except ShadowUnavailable as exc:
         logger.warning("Shadow validation skipped: %s", exc)
-        return candidates, None, fallback_metrics
+        return candidates, None, fallback_metrics, True
 
     validated: list[IndexRecommendation] = []
     best_plan = None
     best_time: float | None = None
     best_cost = 0.0
+
+    # A2 cheap stability check: one plain EXPLAIN before building any index,
+    # compare its fingerprint to the baseline's. Catches stats drift between
+    # baseline capture and validation start.
+    cheap_stable = True
+    if baseline_fingerprint:
+        try:
+            pre_index = await explain_analyze(conn, sql_query, settings.explain_timeout_ms)
+            cheap_stable = pre_index.fingerprint == baseline_fingerprint
+            if not cheap_stable:
+                logger.warning(
+                    "plan fingerprint changed between baseline and validation start"
+                )
+        except (asyncpg.PostgresError, ValueError):
+            cheap_stable = True  # cannot check; assume stable
 
     try:
         for candidate in candidates:
@@ -529,13 +561,26 @@ async def _validate_candidates(
                 best_time = outcome.execution_time_ms
                 best_cost = outcome.total_cost
                 best_plan = outcome.plan
+
+        # A2 strict stability check: re-measure baseline after shadow index drop
+        # to catch drift across the whole measurement window.
+        if settings.strict_stability and baseline_fingerprint:
+            try:
+                recheck = await explain_analyze(conn, sql_query, settings.explain_timeout_ms)
+                if recheck.result.fingerprint != baseline_fingerprint:
+                    cheap_stable = False
+                    logger.warning(
+                        "baseline drifted across the validation window"
+                    )
+            except (asyncpg.PostgresError, ValueError):
+                pass  # cannot re-check; keep existing cheap_stable
     finally:
         await conn.close()
 
     if not validated:
-        return candidates, None, fallback_metrics
+        return candidates, None, fallback_metrics, cheap_stable
 
     if best_plan is None:
-        return validated, None, fallback_metrics
+        return validated, None, fallback_metrics, cheap_stable
 
-    return validated, build_dag(best_plan), _metrics(best_cost, best_time or 0.0)
+    return validated, build_dag(best_plan), _metrics(best_cost, best_time or 0.0), cheap_stable
