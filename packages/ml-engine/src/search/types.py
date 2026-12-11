@@ -37,6 +37,7 @@ class Predicate:
     column: ColumnRef
     kind: PredicateKind
     operator: str
+    literal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,8 @@ class IndexCandidate:
     write_impact_percentage: float
     priority: float
     reason: str
+    expressions: tuple[str, ...] | None = None
+    partial_where: str | None = None
 
 
 @dataclass(frozen=True)

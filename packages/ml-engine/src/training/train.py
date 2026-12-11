@@ -18,6 +18,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Sequence
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -32,7 +33,7 @@ from training.dataset import (
     make_loader,
     split_dataset,
 )
-from training.evaluation import evaluate_model_report
+from training.evaluation import _log_predictions, evaluate_model_report
 from training.workload import (
     build_demo_catalog,
     curriculum_tier,
@@ -153,6 +154,13 @@ def train(args: argparse.Namespace) -> dict[str, float]:
             model, validation_loader, device=args.device
         )
         metrics = evaluation.metrics
+        # A4c: conformal half-width on validation residuals (log space),
+        # calibrated on the grouped validation split.
+        log_targets, log_predictions = _log_predictions(
+            model, validation_loader, device=args.device
+        )
+        val_resid = log_targets - log_predictions
+        conformal_q = float(np.quantile(np.abs(val_resid), 0.90))
         mean_loss = running_loss / max(batches, 1)
         learning_rate = optimizer.param_groups[0]["lr"]
         print(
@@ -179,6 +187,8 @@ def train(args: argparse.Namespace) -> dict[str, float]:
                     # Patch 4 Task 1: calibrate the inverse log-transform on
                     # the same distribution early stopping selected against.
                     "smearing_factor": evaluation.smearing_factor,
+                    "conformal_half_width_log": conformal_q,
+                    "conformal_split": "grouped",
                     "parameters": parameter_count(model),
                     "curriculum": "1-20 simple, 21-50 joins, 51+ complex",
                 },
@@ -213,6 +223,7 @@ def train(args: argparse.Namespace) -> dict[str, float]:
         "epochs": args.epochs,
         "model_config": asdict(model_config),
         "dropout": MODEL_DROPOUT,
+        "guc_fingerprint": args.guc_fingerprint,
     }
     metrics_path = output.with_suffix(".metrics.json")
     metrics_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -239,6 +250,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--test-size", type=int, default=200)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--out", default="weights/gatv2-demo.pt")
+    parser.add_argument(
+        "--guc-fingerprint",
+        default=None,
+        help="Fingerprint of training-DB planner GUCs (saved in checkpoint metadata)",
+    )
     return parser
 
 

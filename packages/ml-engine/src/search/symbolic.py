@@ -108,6 +108,52 @@ _COMPARISON_NODES = (
     exp.RegexpLike,
 )
 
+_IMMUTABLE_SINGLE_ARG = frozenset({"lower", "upper", "length", "btrim", "abs"})
+
+_PARTIAL_FREQ_MIN, _PARTIAL_FREQ_MAX = 0.001, 0.30
+
+
+def _extract_literal(node: exp.Expression) -> str | None:
+    """Extract a SQL literal value from a comparison's non-column side."""
+    if isinstance(node, exp.Literal):
+        return str(node.this)
+    return None
+
+
+def _comparison_literal(node: exp.Expression, column: exp.Column) -> str | None:
+    """Return the literal on the non-column side of a comparison, if any."""
+    for child in list(node.args.values()):
+        if child is column:
+            continue
+        if isinstance(child, exp.Column):
+            continue
+        lit = _extract_literal(child)
+        if lit is not None:
+            return lit
+    return None
+
+
+def _indexable_expression(column: exp.Column) -> str | None:
+    """Detect a single-column immutable function wrapper around ``column``.
+
+    Walks up from the column to the nearest comparison node; if the column is
+    wrapped in exactly one immutable single-arg function, returns that
+    function's SQL (e.g. ``lower(email)``). Returns None for volatile or
+    multi-column expressions.
+    """
+    node: exp.Expression | None = column.parent
+    while node is not None and not isinstance(node, _COMPARISON_NODES):
+        if isinstance(node, exp.Func):
+            name = (node.sql_names() or [""])[0].lower()
+            if name not in _IMMUTABLE_SINGLE_ARG:
+                return None
+            if len(list(node.find_all(exp.Column))) != 1:
+                return None
+            return node.sql(dialect="postgres")
+        node = node.parent
+    return None
+
+
 _JSON_NODES = (
     exp.ArrayContains,
     exp.ArrayContainsAll,
@@ -131,28 +177,29 @@ def _json_operator(node: exp.Expression) -> str:
     return "@>"
 
 
-def _predicate_kind(column: exp.Column) -> tuple[PredicateKind, str]:
+def _predicate_kind(column: exp.Column) -> tuple[PredicateKind, str, str | None]:
     """Walk up to the nearest comparison/JSON operator around a column."""
     node: exp.Expression | None = column.parent
     while node is not None:
         if isinstance(node, _JSON_NODES):
-            return "equality", _json_operator(node)
+            return "equality", _json_operator(node), None
         if isinstance(node, _COMPARISON_NODES):
+            literal = _comparison_literal(node, column)
             if isinstance(node, (exp.EQ, exp.NullSafeEQ)):
                 if len(list(node.find_all(exp.Column))) > 1:
-                    return "join", "="
-                return "equality", "="
+                    return "join", "=", None
+                return "equality", "=", literal
             if isinstance(node, exp.In):
-                return "equality", "IN"
+                return "equality", "IN", None
             if isinstance(node, exp.Is):
-                return "equality", "IS"
+                return "equality", "IS", None
             if isinstance(node, exp.Between):
-                return "range", "BETWEEN"
+                return "range", "BETWEEN", None
             if isinstance(node, (exp.GT, exp.GTE, exp.LT, exp.LTE)):
-                return "range", node.key.upper()
-            return "range", node.key.upper()
+                return "range", node.key.upper(), None
+            return "range", node.key.upper(), None
         node = node.parent
-    return "equality", "filter"
+    return "equality", "filter", None
 
 
 def _table_ref(table: exp.Table) -> TableRef:
@@ -199,20 +246,24 @@ def extract_predicates(
 
     seen: dict[tuple[str, str, str], Predicate] = {}
 
-    def record(column: exp.Column, kind: PredicateKind, operator: str) -> None:
+    def record(
+        column: exp.Column, kind: PredicateKind, operator: str, literal: str | None = None
+    ) -> None:
         resolved = _resolve_column(column, aliases, tables, catalog)
         if resolved is None:
             return
         key = (resolved.table.qualified_name, resolved.name.lower(), kind)
         existing = seen.get(key)
         if existing is None or _KIND_PRIORITY[kind] > _KIND_PRIORITY[existing.kind]:
-            seen[key] = Predicate(column=resolved, kind=kind, operator=operator)
+            seen[key] = Predicate(
+                column=resolved, kind=kind, operator=operator, literal=literal
+            )
 
     where = statement.find(exp.Where)
     if where is not None:
         for column in where.find_all(exp.Column):
-            kind, operator = _predicate_kind(column)
-            record(column, kind, operator)
+            kind, operator, literal = _predicate_kind(column)
+            record(column, kind, operator, literal)
 
     for join in statement.find_all(exp.Join):
         condition = join.args.get("on")
@@ -292,6 +343,7 @@ def generate_candidates(
         raise SymbolicError(f"Unknown optimization goal: {goal}")
 
     predicates, tables = extract_predicates(sql, catalog)
+    statement = parse(sql, read="postgres")[0]
     rejected: list[PruningRejection] = []
     if not predicates:
         return SymbolicResult(
@@ -428,15 +480,23 @@ def generate_candidates(
                 continue
 
             if (
-                len(prefix) == 1
-                and prefix_stats[0].existing_indexes
+                prefix_stats[0].existing_indexes
             ):
-                rejected.append(
-                    PruningRejection(
-                        f"{table_key}.{prefix[0]}", "column already has an index"
+                # B3 redundancy: leading-prefix check against existing indexes.
+                # existing_indexes carries only index names (not column tuples),
+                # so we reject when any existing index name contains all
+                # candidate columns. Full prefix matching needs index column
+                # tuples from pg_index / pg_get_indexdef (see introspection.py).
+                existing_names = [n.lower() for n in prefix_stats[0].existing_indexes]
+                cols_lower = [c.lower() for c in prefix]
+                if any(all(c in name for c in cols_lower) for name in existing_names):
+                    rejected.append(
+                        PruningRejection(
+                            f"{table_key}({', '.join(prefix)})",
+                            "redundant: prefix of existing index",
+                        )
                     )
-                )
-                continue
+                    continue
 
             priority = sum(
                 _KIND_PRIORITY[predicate.kind] for predicate in prefix_predicates
@@ -482,6 +542,181 @@ def generate_candidates(
                     )
                 )
                 break
+
+        # B2 partial indexes (MCF criterion): one partial candidate per skewed
+        # equality predicate, indexing the *other* columns WHERE c = <literal>.
+        for predicate in table_predicates:
+            if predicate.kind != "equality" or predicate.literal is None:
+                continue
+            column_stats = table.column(predicate.column.name)
+            if column_stats is None or not column_stats.mcf:
+                continue
+            for _value, freq in column_stats.mcf:
+                if _value == predicate.literal and _PARTIAL_FREQ_MIN <= freq <= _PARTIAL_FREQ_MAX:
+                    # Other indexable columns from the table (not the predicate column).
+                    other_columns = tuple(
+                        c.name
+                        for c in table.columns
+                        if c.name != predicate.column.name
+                        and not c.is_boolean
+                        and not c.is_json
+                    )
+                    if not other_columns:
+                        continue
+                    # A partial index on a single skewed predicate uses one column.
+                    partial_columns = (other_columns[0],)
+                    name = _index_name(table, partial_columns)
+                    partial_sql = (
+                        f"CREATE INDEX CONCURRENTLY {quote_identifier(name)} "
+                        f"ON {quote_identifier(table.schema_name)}.{quote_identifier(table.name)} "
+                        f"({', '.join(quote_identifier(c) for c in partial_columns)}) "
+                        f"WHERE {quote_identifier(predicate.column.name)} = {predicate.literal}"
+                    )
+                    storage = _storage_bytes(table, len(partial_columns))
+                    if (
+                        table.effective_bytes > 0
+                        and storage > table.effective_bytes * storage_budget_ratio
+                    ):
+                        continue
+                    candidate = IndexCandidate(
+                        id=str(
+                            uuid.uuid5(
+                                uuid.NAMESPACE_URL,
+                                f"{table_key}:partial:{partial_columns}:{predicate.column.name}={predicate.literal}",
+                            )
+                        ),
+                        table=TableRef(schema=table.schema_name, name=table.name),
+                        columns=partial_columns,
+                        method="btree",
+                        create_sql=partial_sql,
+                        storage_bytes=storage,
+                        write_impact_percentage=round(0.8 + 0.7 * len(partial_columns), 2),
+                        priority=_KIND_PRIORITY["equality"] - 1.0,
+                        reason=(
+                            f"partial index on low-frequency equality predicate "
+                            f"(freq={freq})"
+                        ),
+                        partial_where=f'{quote_identifier(predicate.column.name)} = {predicate.literal}',
+                    )
+                    candidates.append(candidate)
+                    table_candidates += 1
+                    break  # one partial candidate per skewed predicate
+
+        # B2 expression indexes: immutable single-arg function wrappers.
+        for column_exp in statement.find_all(exp.Column):
+            expr = _indexable_expression(column_exp)
+            if expr is None:
+                continue
+            # Resolve the column's table via the catalog.
+            col_table_stats = None
+            for tb in tables:
+                tb_stats = catalog.table(tb.schema, tb.name)
+                if tb_stats is not None and tb_stats.column(column_exp.name) is not None:
+                    col_table_stats = tb_stats
+                    break
+            if col_table_stats is None:
+                continue
+            expr_columns = (column_exp.name,)
+            name = _index_name(col_table_stats, expr_columns)
+            expr_sql = (
+                f"CREATE INDEX CONCURRENTLY {quote_identifier(name)} "
+                f"ON {quote_identifier(col_table_stats.schema_name)}.{quote_identifier(col_table_stats.name)} "
+                f"({expr})"
+            )
+            storage = _storage_bytes(col_table_stats, len(expr_columns))
+            if (
+                col_table_stats.effective_bytes > 0
+                and storage > col_table_stats.effective_bytes * storage_budget_ratio
+            ):
+                continue
+            candidate = IndexCandidate(
+                id=str(
+                    uuid.uuid5(
+                        uuid.NAMESPACE_URL,
+                        f"{col_table_stats.qualified_name}:expression:{expr}",
+                    )
+                ),
+                table=TableRef(schema=col_table_stats.schema_name, name=col_table_stats.name),
+                columns=expr_columns,
+                method="btree",
+                create_sql=expr_sql,
+                storage_bytes=storage,
+                write_impact_percentage=round(0.8 + 0.7, 2),
+                priority=_KIND_PRIORITY["equality"] - 1.0,
+                reason=f"expression index on {expr}",
+                expressions=(expr,),
+            )
+            candidates.append(candidate)
+
+        # B3 second ordering: equality → ordering → range. Range last because a
+        # range predicate terminates index usability for later columns.
+        ordering_cols = tuple(
+            c for c, p in ranked if p.kind == "ordering"
+        )
+        range_cols = tuple(
+            c for c, p in ranked if p.kind == "range"
+        )
+        equality_cols = tuple(
+            c for c, p in ranked if p.kind == "equality"
+        )
+        if ordering_cols and range_cols:
+            second_order = tuple(
+                dict.fromkeys(equality_cols + ordering_cols + range_cols)
+            )
+            if 1 < len(second_order) <= max_columns:
+                if _is_left_prefix(second_order, second_order):
+                    prefix_stats = tuple(
+                        table.column(c) or ColumnStats(c, "text")
+                        for c in second_order
+                    )
+                    method = _access_method(
+                        second_order,
+                        tuple(
+                            "ordering" if c in ordering_cols else "range"
+                            for c in second_order
+                        ),
+                        prefix_stats,
+                    )
+                    storage = _storage_bytes(table, len(second_order))
+                    if (
+                        table.effective_bytes == 0
+                        or storage <= table.effective_bytes * storage_budget_ratio
+                    ):
+                        name = _index_name(table, second_order)
+                        create_sql = (
+                            f"CREATE INDEX CONCURRENTLY {quote_identifier(name)} "
+                            f"ON {quote_identifier(table.schema_name)}.{quote_identifier(table.name)} "
+                            f"({', '.join(quote_identifier(c) for c in second_order)})"
+                        )
+                        write_impact = 0.8 + 0.7 * len(second_order)
+                        if table.is_write_heavy:
+                            write_impact *= 1.0 + WRITE_HEAVY_IMPACT
+                        priority = sum(
+                            _KIND_PRIORITY["equality"] if c in equality_cols
+                            else _KIND_PRIORITY["ordering"] if c in ordering_cols
+                            else _KIND_PRIORITY["range"]
+                            for c in second_order
+                        )
+                        candidate = IndexCandidate(
+                            id=str(
+                                uuid.uuid5(
+                                    uuid.NAMESPACE_URL,
+                                    f"{table_key}:ordering:{second_order}",
+                                )
+                            ),
+                            table=TableRef(schema=table.schema_name, name=table.name),
+                            columns=second_order,
+                            method=method,
+                            create_sql=create_sql,
+                            storage_bytes=storage,
+                            write_impact_percentage=round(write_impact, 2),
+                            priority=priority,
+                            reason=(
+                                f"B-tree index on {table.qualified_name}"
+                                f"({', '.join(second_order)}) equality→ordering→range"
+                            ),
+                        )
+                        candidates.append(candidate)
 
     deduped: dict[str, IndexCandidate] = {}
     for candidate in candidates:

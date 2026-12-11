@@ -19,7 +19,9 @@ SELECT
             'data_type', c.data_type,
             'is_nullable', (c.is_nullable = 'YES'),
             'is_primary_key', (pk.column_name IS NOT NULL),
-            'existing_indexes', COALESCE(ix.index_names, ARRAY[]::text[])
+            'existing_indexes', COALESCE(ix.index_names, ARRAY[]::text[]),
+            'mcv', COALESCE(ps.mcv, ARRAY[]::text[]),
+            'mcf', COALESCE(ps.mcf, ARRAY[]::real[])
         )
         ORDER BY c.ordinal_position
     ) AS columns
@@ -61,6 +63,13 @@ LEFT JOIN LATERAL (
       AND idx.tablename = t.table_name
       AND ia.attname = c.column_name
 ) AS ix ON true
+LEFT JOIN LATERAL (
+    SELECT most_common_vals::text[] AS mcv, most_common_freqs::real[] AS mcf
+    FROM pg_stats
+    WHERE schemaname = t.table_schema
+      AND tablename = t.table_name
+      AND attname = c.column_name
+) AS ps ON true
 WHERE t.table_type = 'BASE TABLE'
   AND ($1::boolean OR t.table_schema = 'public')
 GROUP BY t.table_schema, t.table_name, pc.reltuples, pc.oid

@@ -51,7 +51,7 @@ def test_existing_index_is_not_duplicated(catalog: SchemaCatalog) -> None:
         "SELECT id FROM customers WHERE email = 'a@b.c'", catalog
     )
     assert all(candidate.columns != ("email",) for candidate in result.candidates)
-    assert any("already has an index" in rejection.reason for rejection in result.rejected)
+    assert any("redundant" in rejection.reason for rejection in result.rejected)
 
 
 def test_json_containment_uses_gin(catalog: SchemaCatalog) -> None:

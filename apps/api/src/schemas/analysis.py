@@ -96,6 +96,8 @@ class IndexRecommendation(StrictModel):
     revalidated_speedup_factor: float | None = None
     validated_ci95: tuple[float, float] | None = None
     measurement_stable: bool = True
+    guc_fingerprint: str | None = None
+    guc_divergence: bool = False
 
 
 class AttentionHotspot(StrictModel):

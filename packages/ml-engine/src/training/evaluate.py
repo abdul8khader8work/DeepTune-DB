@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Sequence
 
+import torch
+
+from config import expm1
 from models.checkpoint import load_checkpoint
 from models.gatv2 import parameter_count
 from training.dataset import PlanGraphDataset, make_loader
@@ -51,6 +55,31 @@ def main(argv: Sequence[str] | None = None) -> int:
         Path(args.out).write_text(payload, encoding="utf-8")
     print(payload)
     return 0
+
+
+def interval_bounds(
+    graphs: Sequence, checkpoint: tuple
+) -> tuple[list[float], list[float]]:
+    """Conformal prediction intervals for a list of PyG graphs.
+
+    ``checkpoint`` is the ``(model, config, metadata)`` tuple returned by
+    :func:`models.checkpoint.load_checkpoint`. The half-width ``q`` is read
+    from checkpoint metadata (calibrated on the grouped validation split in
+    ``training.train``).
+    """
+    model, _config, metadata = checkpoint
+    q = float(metadata.get("conformal_half_width_log", 0.0))
+    model.eval()
+    lo: list[float] = []
+    hi: list[float] = []
+    with torch.no_grad():
+        for graph in graphs:
+            g = graph.to("cpu")
+            output = model(g)
+            log_pred = float(output.view(-1)[0].item())
+            lo.append(float(expm1(log_pred - q)))
+            hi.append(float(expm1(log_pred + q)))
+    return lo, hi
 
 
 if __name__ == "__main__":

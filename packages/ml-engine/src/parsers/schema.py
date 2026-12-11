@@ -66,6 +66,7 @@ class ColumnStats:
     is_primary_key: bool = False
     n_distinct: int | None = None
     existing_indexes: tuple[str, ...] = field(default_factory=tuple)
+    mcf: tuple[tuple[str, float], ...] = ()
 
     @property
     def is_boolean(self) -> bool:
@@ -170,6 +171,12 @@ class SchemaCatalog:
                     ),
                     existing_indexes=tuple(
                         str(name) for name in column.get("existing_indexes", ())
+                    ),
+                    mcf=tuple(
+                        (str(v), float(f))
+                        for v, f in zip(
+                            column.get("mcv", ()), column.get("mcf", ())
+                        )
                     ),
                 )
                 for column in raw.get("columns", ())

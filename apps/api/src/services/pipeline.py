@@ -34,6 +34,7 @@ from src.services.engine import EngineBundle
 from src.services.explain import explain_analyze, explain_steady_state
 from src.services.hypothetical import HypotheticalPlanError, prefetch_configurations
 from src.services.introspection import fetch_schema
+from src.services.gucs import read_guc_fingerprint
 from src.services.maintenance import refresh_table_statistics
 from src.services.recommender import recommend_indexes
 from src.services.runs import RecommendationState, RunRegistry
@@ -362,6 +363,19 @@ async def _execute(
 
     conn = await connect_target(stored, settings)
     try:
+        # B1: read target GUC fingerprint and compare with training fingerprint
+        target_gucs, target_guc_fingerprint = await read_guc_fingerprint(conn)
+        training_guc_fingerprint = None
+        if deps.engine and deps.engine.optimizer:
+            training_guc_fingerprint = (
+                getattr(deps.engine.optimizer, "metadata", {}) or {}
+            ).get("guc_fingerprint")
+        guc_divergence = bool(
+            target_guc_fingerprint
+            and training_guc_fingerprint
+            and target_guc_fingerprint != training_guc_fingerprint
+        )
+
         await runs.update(
             run_id,
             "parsing",
@@ -434,6 +448,11 @@ async def _execute(
             "plan fingerprint changed between baseline and validation; "
             "speedup may be confounded."
         )
+    if guc_divergence:
+        stage.trace.append(
+            "Target planner settings differ from training (work_mem, jit); "
+            "predictions may be miscalibrated."
+        )
 
     await runs.update(
         run_id, "gnn_inference", 95, "Assembling explainability and recommendations…"
@@ -455,6 +474,8 @@ async def _execute(
             offline_builder=stage.offline_builder_count,
         ),
         plan_stable=plan_stable,
+        guc_fingerprint=target_guc_fingerprint,
+        guc_divergence=guc_divergence,
         attention=stage.attention,
         symbolic_trace=stage.trace,
         rejected_candidates=stage.rejected,
