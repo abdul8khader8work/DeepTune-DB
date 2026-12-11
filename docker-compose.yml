@@ -108,6 +108,10 @@ services:
       SHADOW_VALIDATE: "true"
       # Median-of-5 baseline: five EXPLAIN (ANALYZE) runs, min and max dropped.
       EXPLAIN_MEASUREMENT_RUNS: ${EXPLAIN_MEASUREMENT_RUNS:-5}
+      # Measurement patch: write-amplification probe (opt-in).
+      WRITE_PROBE_ENABLED: ${WRITE_PROBE_ENABLED:-false}
+      WRITE_PROBE_ROWS: ${WRITE_PROBE_ROWS:-200}
+      WRITE_PROBE_RUNS: ${WRITE_PROBE_RUNS:-3}
       # Phase 4: neuro-symbolic engine. An empty weights directory is safe —
       # the API falls back to the heuristic recommender and says so.
       ML_ENABLED: ${ML_ENABLED:-true}

@@ -41,6 +41,8 @@ class ValidationResult:
     execution_time_ms: float
     total_cost: float
     plan: dict
+    index_size_bytes: int = 0          # measured, exact (pg_relation_size)
+    table_size_bytes: int = 0          # measured, exact (pg_relation_size)
 
 
 #: Long enough to be unique inside the shadow DB, short enough for the 63-byte
@@ -124,12 +126,19 @@ async def _index_oid(conn: asyncpg.Connection, name: str) -> int:
     return int(await conn.fetchval("SELECT to_regclass($1)::oid", name) or 0)
 
 
+async def _relation_size_bytes(conn: asyncpg.Connection, relation: str) -> int:
+    """NULL-safe: to_regclass returns NULL for a missing relation."""
+    value = await conn.fetchval("SELECT pg_relation_size(to_regclass($1))", relation)
+    return int(value or 0)
+
+
 async def validate_index(
     conn: asyncpg.Connection,
     sql_query: str,
     create_sql: str,
     timeout_ms: int,
     runs: int = 1,
+    table_name: str | None = None,
 ) -> ValidationResult:
     """Build the candidate index for real, measure it, and always drop it.
 
@@ -146,6 +155,10 @@ async def validate_index(
         await conn.execute(shadow_index_sql(create_sql, name))
         after = await explain_steady_state(conn, sql_query, timeout_ms, runs)
         oid = await _index_oid(conn, name)
+        index_size = await _relation_size_bytes(conn, name)
+        table_size = (
+            await _relation_size_bytes(conn, table_name) if table_name else 0
+        )
     finally:
         await drop_shadow_index(conn, name)
     return ValidationResult(
@@ -155,6 +168,8 @@ async def validate_index(
         execution_time_ms=after.result.execution_time_ms,
         total_cost=after.result.total_cost,
         plan=after.result.plan,
+        index_size_bytes=index_size,
+        table_size_bytes=table_size,
     )
 
 

@@ -38,6 +38,7 @@ from src.services.maintenance import refresh_table_statistics
 from src.services.recommender import recommend_indexes
 from src.services.runs import RecommendationState, RunRegistry
 from src.services.sql_guard import SqlValidationError, validate_sql
+from src.services.write_probe import probe_write_impact
 
 #: Golden-path fallback for live demos (Patch File Final).
 from src.services.mock_demo import golden_result
@@ -481,6 +482,7 @@ async def _validate_candidates(
                     candidate.sql_statement,
                     settings.explain_timeout_ms,
                     settings.explain_measurement_runs,
+                    table_name=candidate.target_table,
                 )
             except (asyncpg.PostgresError, HypotheticalPlanError, ValueError) as exc:
                 logger.warning(
@@ -495,11 +497,34 @@ async def _validate_candidates(
                 if outcome.execution_time_ms > 0
                 else 1.0
             )
-            validated.append(
-                candidate.model_copy(
-                    update={"validated_speedup_factor": round(speedup, 2)}
+            basis = candidate.basis
+            updates: dict = {"validated_speedup_factor": round(speedup, 2)}
+
+            if outcome.index_size_bytes > 0:
+                updates["storage_overhead_bytes"] = outcome.index_size_bytes
+                basis = basis.model_copy(update={"storage": "measured"})
+
+            if settings.write_probe_enabled:
+                probe = await probe_write_impact(
+                    conn,
+                    candidate.target_table,
+                    candidate.target_columns,
+                    candidate.sql_statement,
+                    rows=settings.write_probe_rows,
+                    runs=settings.write_probe_runs,
+                    timeout_ms=settings.explain_timeout_ms,
                 )
-            )
+                if probe.measurable:
+                    updates["write_impact_percentage"] = probe.impact_percentage
+                    basis = basis.model_copy(update={"write_impact": "measured"})
+                else:
+                    logger.info(
+                        "write impact not measurable for %s: %s",
+                        candidate.target_table, probe.reason,
+                    )
+
+            updates["basis"] = basis
+            validated.append(candidate.model_copy(update=updates))
             if best_time is None or outcome.execution_time_ms < best_time:
                 best_time = outcome.execution_time_ms
                 best_cost = outcome.total_cost

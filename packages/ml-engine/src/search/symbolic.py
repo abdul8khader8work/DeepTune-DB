@@ -263,6 +263,12 @@ def _access_method(
 
 
 def _storage_bytes(table: TableStats, column_count: int) -> int:
+    """ESTIMATE for search-space pruning only.
+
+    The figure reported to the user is measured with pg_relation_size on the
+    real shadow index in apps/api/src/db/shadow.py. This estimate exists because
+    pruning runs before any index is built.
+    """
     return max(0, table.row_count) * (
         8 * column_count + INDEX_ROW_OVERHEAD_BYTES
     )
@@ -442,6 +448,9 @@ def generate_candidates(
                 f"USING {method} "
                 f"({', '.join(quote_identifier(column) for column in prefix)})"
             )
+            # ESTIMATE: closed-form write-impact, no database involved. A measured
+            # figure replaces this in apps/api/src/services/pipeline.py (M3) when
+            # shadow validation and the write probe are enabled.
             write_impact = 0.8 + 0.7 * len(prefix)
             if table.is_write_heavy:
                 write_impact *= 1.0 + WRITE_HEAVY_IMPACT

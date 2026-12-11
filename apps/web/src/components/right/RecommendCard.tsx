@@ -33,6 +33,8 @@ export function RecommendCard() {
   const confidence = recommendation
     ? Math.round(recommendation.confidence_score * 100)
     : planMetrics.confidence;
+  const storageMeasured = recommendation?.basis?.storage === "measured";
+  const writeMeasured = recommendation?.basis?.write_impact === "measured";
   const columns = recommendation?.target_columns.join(", ") ?? "customer_id, order_date";
 
   const copySql = useCallback(() => {
@@ -119,15 +121,39 @@ export function RecommendCard() {
             </code>
           </pre>
 
-          <p className="py-2 text-center text-[10px] text-content-disabled">
-            {recommendation
-              ? `Write amplification +${recommendation.write_impact_percentage.toFixed(1)}% · estimated size +${formatBytes(recommendation.storage_overhead_bytes)}`
-              : "Write amplification +2.1% · estimated size +0.4%"}
-          </p>
-          {recommendation?.basis?.storage === "heuristic_estimate" && (
-            <Badge variant="muted" className="text-[10px]">
-              Estimate · closed-form formula, nothing executed
-            </Badge>
+          {recommendation && (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="text-content-secondary">Storage</span>
+                <span className="flex items-center gap-1">
+                  {formatBytes(recommendation.storage_overhead_bytes)}
+                  {!storageMeasured && (
+                    <Badge
+                      variant="warn"
+                      className="text-[9px]"
+                      title="Closed-form estimate. Enable the write probe / shadow validation for a measured figure."
+                    >
+                      Estimate
+                    </Badge>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="text-content-secondary">Write impact</span>
+                <span className="flex items-center gap-1">
+                  +{recommendation.write_impact_percentage.toFixed(1)}%
+                  {!writeMeasured && (
+                    <Badge
+                      variant="warn"
+                      className="text-[9px]"
+                      title="Closed-form estimate. Enable the write probe / shadow validation for a measured figure."
+                    >
+                      Estimate
+                    </Badge>
+                  )}
+                </span>
+              </div>
+            </div>
           )}
         </div>
       </ScrollArea>

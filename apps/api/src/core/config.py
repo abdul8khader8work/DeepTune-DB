@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     hypopg_prefetch_limit: int = Field(default=48, ge=0, le=500)
     run_ttl_seconds: int = 1800
 
+    # --- Measurement patch: write-amplification probe (opt-in) ---------------
+    write_probe_enabled: bool = False   # adds 2N write batches per candidate
+    write_probe_rows: int = 200
+    write_probe_runs: int = 3
+
     # --- Patch 3: in-memory cache (no Redis, no external service) ------------
     cache_maxsize: int = Field(default=256, ge=1, le=100_000)
     cache_ttl_seconds: int = Field(default=300, ge=0, le=86_400)

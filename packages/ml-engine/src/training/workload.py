@@ -22,6 +22,7 @@ class WorkloadSample:
     tier: int
     plan: dict[str, Any]
     execution_time_ms: float
+    template_id: str | None = None
 
 
 @dataclass(frozen=True)
