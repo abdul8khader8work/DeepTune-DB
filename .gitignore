@@ -73,3 +73,7 @@ opencode-*/
 **/live_smoke*
 **/token.txt
 **/conn_id.txt
+*.docx
+*.pdf
+*.xlsx
+*.html
