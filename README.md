@@ -154,7 +154,9 @@ See `docs/phase-3-ml-engine.md` for the graph contract, pruning table, and full 
   collapsible `[tool] → result` chip per tool frame. No external LLM, no query text leaving the
   machine.
 - **Durable runs:** when `METADATA_DB_DSN` is set, `analysis_runs` stores status, engine, error, and
-  the full result JSON; without it, runs stay in memory exactly as in Phase 2.
+  the full result JSON; without it, runs stay in memory exactly as in Phase 2. The metadata schema
+  is owned by Alembic (`apps/api/migrations`) and upgraded in `lifespan` before any request;
+  `infra/postgres/metadata.sql` only bootstraps a fresh volume.
 - **Container-ready:** the API image is built from the repository root, installs CPU-only torch, and
   mounts `packages/ml-engine/weights` at runtime.
 

@@ -24,6 +24,7 @@ from src.core.security import build_dsn
 from src.core.logging import configure_logging
 from src.core.ratelimit import limiter
 from src.db.metadata import create_connection_store
+from src.db.migrations import run_migrations
 from src.db.run_archive import create_run_archive
 from src.db.target import StoredConnection, connect_target
 from src.services.engine import load_engine
@@ -45,18 +46,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Patch 3: process-local LRU+TTL cache. Initialised before any request can
     # reach a @cached function; no Redis client is constructed anywhere.
     init_cache(settings.cache_maxsize, settings.cache_ttl_seconds)
+    # Patch File Ops O2: schema is migrated before anything reads it. No DSN
+    # means the in-memory fallbacks are in use and there is nothing to migrate.
+    await run_migrations(settings.metadata_dsn)
     store = await create_connection_store(settings)
     archive = await create_run_archive(settings.metadata_dsn)
     # The GATv2 checkpoint is loaded exactly once, off the event loop. A failure
     # here must not stop the API: the pipeline degrades to heuristics.
     engine = await asyncio.to_thread(load_engine, settings)
-    app.state.deeptune = AppState(
+    state = AppState(
         settings=settings,
         store=store,
         runs=RunRegistry(settings, archive, broadcaster=_broadcast_progress),
         applied=AppliedRegistry(),
         engine=engine,
     )
+    app.state.deeptune = state
     logger.info(
         "DeepTune API %s ready (%s) — engine=%s",
         settings.app_version,
