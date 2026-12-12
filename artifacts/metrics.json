@@ -1,4 +1,4 @@
-﻿{
+{
   "generated_at": "2026-12-11T00:00:00Z",
   "checkpoint": "demo-final.pt",
   "split_method": "random",
@@ -9,5 +9,8 @@
   "smearing_factor": 1.0813,
   "parameters": 96514,
   "onnx_median_ms": 0.28,
-  "tests": { "api": 126, "ml_engine": 110 }
+  "tests": {
+    "api": 156,
+    "ml_engine": 110
+  }
 }

@@ -30,7 +30,17 @@ def _venv_python(suite: pathlib.Path) -> str:
 
 def _count(suite: pathlib.Path, env: dict[str, str]) -> int:
     result = subprocess.run(
-        [_venv_python(suite), "-m", "pytest", "--collect-only", "-q"],
+        [
+            _venv_python(suite),
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            # Neutralise pytest.ini's addopts, or a second -q collapses the
+            # output to per-file totals instead of one id per test.
+            "-o",
+            "addopts=",
+        ],
         cwd=suite,
         env=env,
         capture_output=True,
