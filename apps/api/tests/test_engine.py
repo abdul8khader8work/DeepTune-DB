@@ -52,3 +52,14 @@ def test_real_checkpoint_loads_and_describes_the_model() -> None:
     assert status.heads == 4
     assert status.hidden_dim == 128
     assert status.parameters and status.parameters > 0
+
+
+@pytest.mark.skipif(
+    not default_checkpoint_path().with_suffix(".onnx").is_file(),
+    reason="ONNX export is git-ignored; run `make ml-export` or bootstrap_weights",
+)
+def test_real_checkpoint_prefers_the_onnx_runtime() -> None:
+    """The demo must report `runtime: onnx`, not a silent torch fallback."""
+    bundle = load_engine(_settings())
+    assert bundle.available is True
+    assert bundle.status.runtime == "onnx"
