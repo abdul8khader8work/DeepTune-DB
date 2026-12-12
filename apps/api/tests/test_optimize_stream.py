@@ -13,7 +13,9 @@ from src.core.config import Settings
 from src.core.security import create_access_token
 from src.schemas.analysis import AnalysisResult
 from src.services.runs import Run, RunRegistry
+from src.services.tickets import issue_ticket
 from src.services.ws_registry import optimize_registry
+from ws_helpers import mint_ticket, ws_url
 
 RESULT = AnalysisResult(
     run_id="optimize-test",
@@ -52,12 +54,11 @@ def test_missing_token_is_rejected(client: TestClient) -> None:
     assert excinfo.value.code == 4401
 
 
-def test_unknown_run_is_rejected(client: TestClient, settings: Settings) -> None:
-    token = create_access_token("pytest", settings)
+def test_unknown_run_is_rejected(client: TestClient) -> None:
+    # A well-formed ticket for a run that no longer exists must close 4404.
+    ticket = issue_ticket("does-not-exist", "pytest")
     with pytest.raises(WebSocketDisconnect) as excinfo:
-        with client.websocket_connect(
-            f"/api/v1/ws/optimize/does-not-exist?token={token}"
-        ):
+        with client.websocket_connect(ws_url("optimize", "does-not-exist", ticket)):
             pass
     assert excinfo.value.code == 4404
 
@@ -67,11 +68,10 @@ def test_completed_run_streams_a_snapshot_then_complete(
 ) -> None:
     token = create_access_token("pytest", settings)
     _seed(client, "optimize-test")
+    ticket = mint_ticket(client, token, "optimize-test")
 
     frames: list[dict] = []
-    with client.websocket_connect(
-        f"/api/v1/ws/optimize/optimize-test?token={token}"
-    ) as socket:
+    with client.websocket_connect(ws_url("optimize", "optimize-test", ticket)) as socket:
         while True:
             frame = socket.receive_json()
             frames.append(frame)
@@ -91,10 +91,9 @@ def test_failed_run_streams_an_error_frame(
 ) -> None:
     token = create_access_token("pytest", settings)
     _seed(client, "optimize-failed", status="failed")
+    ticket = mint_ticket(client, token, "optimize-failed")
 
-    with client.websocket_connect(
-        f"/api/v1/ws/optimize/optimize-failed?token={token}"
-    ) as socket:
+    with client.websocket_connect(ws_url("optimize", "optimize-failed", ticket)) as socket:
         frame = socket.receive_json()
         while frame["type"] != "error":
             frame = socket.receive_json()
@@ -148,10 +147,9 @@ def test_optimize_registry_returns_to_baseline(
     token = create_access_token("pytest", settings)
     _seed(client, "optimize-test")
     baseline = optimize_registry.active_count
+    ticket = mint_ticket(client, token, "optimize-test")
 
-    with client.websocket_connect(
-        f"/api/v1/ws/optimize/optimize-test?token={token}"
-    ) as socket:
+    with client.websocket_connect(ws_url("optimize", "optimize-test", ticket)) as socket:
         while socket.receive_json()["type"] != "complete":
             continue
         assert optimize_registry.active_count == baseline + 1

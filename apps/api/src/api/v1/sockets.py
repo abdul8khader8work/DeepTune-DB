@@ -1,23 +1,22 @@
 """Shared state/auth helpers for the two WebSocket endpoints.
 
 Browsers cannot set an ``Authorization`` header on a WebSocket handshake, so a
-socket presents a credential as a query parameter. Close codes are part of the
-wire contract:
+socket presents a single-use ticket as ``?ticket=``. The ticket is minted by
+``POST /runs/{run_id}/stream-ticket`` from a normal bearer token and is bound to
+one ``(run_id, subject)`` pair for 30 seconds. The bearer token itself never
+appears in a URL, an access log, or browser history.
 
-``4401`` missing or invalid credential, ``4403`` the run belongs to another
-subject, ``4404`` unknown run, ``1011`` unexpected server fault.
-
-There is no demo-mode bypass here. Demo mode still resolves a subject (the
-sentinel token the console injects), so a socket can never subscribe to an
-arbitrary run just because ``DEMO_MODE`` is on.
+Close codes are part of the wire contract: ``4401`` missing, expired, or reused
+ticket; ``4403`` the ticket's subject does not own the run; ``4404`` unknown run;
+``1011`` unexpected server fault.
 """
 
 from __future__ import annotations
 
 from fastapi import WebSocket
 
-from src.api.deps import AppState, resolve_subject
-from src.core.errors import ApiError
+from src.api.deps import AppState
+from src.services.tickets import consume_ticket
 
 WS_UNAUTHORIZED = 4401
 WS_FORBIDDEN = 4403
@@ -30,15 +29,12 @@ def socket_state(websocket: WebSocket) -> AppState | None:
     return state if isinstance(state, AppState) else None
 
 
-def socket_subject(websocket: WebSocket, state: AppState) -> str | None:
-    """Return the authenticated subject, or ``None``. Never bypasses auth."""
-    token = websocket.query_params.get("token")
-    if token is None:
+def socket_subject(websocket: WebSocket, run_id: str) -> str | None:
+    """Redeem the ticket and return its subject, or ``None`` when unusable."""
+    ticket = websocket.query_params.get("ticket")
+    if not ticket:
         return None
-    try:
-        return resolve_subject(token, state.settings)
-    except ApiError:
-        return None
+    return consume_ticket(ticket, run_id)
 
 
 def socket_may_read(subject: str | None, run_subject: str | None) -> bool:

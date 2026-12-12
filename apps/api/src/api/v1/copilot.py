@@ -12,10 +12,10 @@ Protocol (all frames are JSON objects):
 A ``thinking`` frame always precedes a ``tool`` frame by a short pause; the
 client clears its indicator as soon as any other frame arrives.
 
-Auth uses the same HS256 token as the REST surface, passed as a query
-parameter because browsers cannot set headers on a WebSocket handshake. The
-socket is then checked against the run's ``subject`` (close code ``4403`` when
-another subject owns it).
+Auth uses a single-use ticket minted by ``POST /runs/{run_id}/stream-ticket``
+from the HS256 bearer, passed as ``?ticket=`` because browsers cannot set
+headers on a WebSocket handshake. The socket is then checked against the run's
+``subject`` (close code ``4403`` when another subject owns it).
 
 Patch 3: every accepted socket is registered in ``copilot_registry`` and the
 registration is removed in a ``finally`` block, so a crashed handler or an
@@ -75,7 +75,7 @@ async def copilot_socket(websocket: WebSocket, run_id: str) -> None:
         await websocket.close(code=WS_INTERNAL_ERROR)
         return
 
-    subject = socket_subject(websocket, state)
+    subject = socket_subject(websocket, run_id)
     if subject is None:
         await websocket.close(code=WS_UNAUTHORIZED)
         return

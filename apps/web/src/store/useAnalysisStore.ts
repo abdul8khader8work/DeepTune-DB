@@ -41,9 +41,13 @@ function describe(error: unknown): string {
  * so a snapshot that raced a live broadcast is discarded instead of rewinding
  * the progress bar.
  */
-function awaitRun(runId: string, handlers: StreamHandlers): Promise<AnalysisResult> {
+async function awaitRun(
+  runId: string,
+  handlers: StreamHandlers,
+): Promise<AnalysisResult> {
+  const url = await optimizeSocketUrl(runId);
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(optimizeSocketUrl(runId));
+    const socket = new WebSocket(url);
     let lastSeq = -1;
     let settled = false;
     let watchdog = 0;
@@ -108,7 +112,7 @@ function awaitRun(runId: string, handlers: StreamHandlers): Promise<AnalysisResu
       finish(
         new Error(
           event.code === 4401
-            ? "The progress socket rejected the bearer token. Mint one with `python -m src.cli.token` and paste it with `storeToken(...)`."
+            ? "The progress socket rejected its stream ticket. Run the analysis again to mint a fresh one."
             : "The progress stream closed before the analysis finished.",
         ),
       );

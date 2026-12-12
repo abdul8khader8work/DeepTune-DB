@@ -18,6 +18,7 @@ import type {
   HealthResponse,
   RevertResponse,
   SchemaResponse,
+  StreamTicket,
 } from "@/types/api";
 
 export const API_BASE_URL = (
@@ -136,23 +137,32 @@ export const api = {
       `${V1}/recommendations/${encodeURIComponent(recommendationId)}/revert`,
       {},
     ),
+
+  /** Trade the bearer for a single-use, run-scoped WebSocket ticket. */
+  streamTicket: (runId: string): Promise<StreamTicket> =>
+    post<StreamTicket>(`${V1}/runs/${encodeURIComponent(runId)}/stream-ticket`, {}),
 };
 
-/** Build a WebSocket URL, appending the bearer token as a query param. */
-function socketUrl(path: string): string {
+/**
+ * Build a WebSocket URL.
+ *
+ * The bearer token never goes in a URL: it is exchanged over authenticated HTTP
+ * for a single-use ticket that expires in 30 seconds and is bound to one run.
+ * A ticket copied out of an access log is useless almost immediately.
+ */
+async function socketUrl(path: string, runId: string): Promise<string> {
   const base = (
     process.env.NEXT_PUBLIC_WS_URL ?? API_BASE_URL.replace(/^http/, "ws")
   ).replace(/\/$/, "");
-  const token = readToken();
-  const query = token ? `?token=${encodeURIComponent(token)}` : "";
-  return `${base}${path}${query}`;
+  const { ticket } = await api.streamTicket(runId);
+  return `${base}${path}?ticket=${encodeURIComponent(ticket)}`;
 }
 
-export function copilotSocketUrl(runId: string): string {
-  return socketUrl(`${V1}/ws/copilot/${encodeURIComponent(runId)}`);
+export function copilotSocketUrl(runId: string): Promise<string> {
+  return socketUrl(`${V1}/ws/copilot/${encodeURIComponent(runId)}`, runId);
 }
 
 /** Patch 3: the only progress channel; `/queries/{run_id}/status` is legacy. */
-export function optimizeSocketUrl(runId: string): string {
-  return socketUrl(`${V1}/ws/optimize/${encodeURIComponent(runId)}`);
+export function optimizeSocketUrl(runId: string): Promise<string> {
+  return socketUrl(`${V1}/ws/optimize/${encodeURIComponent(runId)}`, runId);
 }

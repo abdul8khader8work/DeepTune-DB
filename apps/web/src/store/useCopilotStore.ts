@@ -111,37 +111,65 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
     }
 
     set({ runId, messages: [], streaming: true, thinking: true });
-    const ws = new WebSocket(copilotSocketUrl(runId));
-    socket = ws;
-
-    ws.onmessage = (event: MessageEvent) => {
+    void (async () => {
+      let url: string;
       try {
-        handleFrame(JSON.parse(String(event.data)) as CopilotFrame);
+        url = await copilotSocketUrl(runId);
       } catch {
-        // Ignore malformed frames rather than tearing down the socket.
-      }
-    };
-    ws.onerror = () => set({ streaming: false, thinking: false });
-    ws.onclose = (event: CloseEvent) => {
-      socket = null;
-      const messages = get().messages;
-      if (event.code === 4401) {
-        set({
-          streaming: false,
-          thinking: false,
-          messages: [
-            ...messages,
-            {
-              id: nextId(),
-              role: "assistant",
-              text: "The copilot socket rejected the bearer token. Mint one with `python -m src.cli.token` and paste it with `storeToken(...)`.",
-            },
-          ],
-        });
+        set({ streaming: false, thinking: false });
         return;
       }
-      set({ streaming: false, thinking: false });
-    };
+      // A newer attach() may have superseded this one while the ticket was in
+      // flight; opening now would leak a socket nothing owns.
+      if (get().runId !== runId) return;
+
+      const ws = new WebSocket(url);
+      socket = ws;
+
+      ws.onmessage = (event: MessageEvent) => {
+        try {
+          handleFrame(JSON.parse(String(event.data)) as CopilotFrame);
+        } catch {
+          // Ignore malformed frames rather than tearing down the socket.
+        }
+      };
+      ws.onerror = () => set({ streaming: false, thinking: false });
+      ws.onclose = (event: CloseEvent) => {
+        socket = null;
+        const messages = get().messages;
+        if (event.code === 4401) {
+          set({
+            streaming: false,
+            thinking: false,
+            messages: [
+              ...messages,
+              {
+                id: nextId(),
+                role: "assistant",
+                text: "The copilot socket rejected its stream ticket. Run the analysis again to mint a fresh one.",
+              },
+            ],
+          });
+          return;
+        }
+        if (event.code === 4403) {
+          set({
+            streaming: false,
+            thinking: false,
+            messages: [
+              ...messages,
+              {
+                id: nextId(),
+                role: "assistant",
+                text: "This run belongs to a different token, so the copilot cannot read it.",
+              },
+            ],
+          });
+          return;
+        }
+        set({ streaming: false, thinking: false });
+      };
+    })();
   },
 
   send: (text) => {

@@ -49,6 +49,10 @@ def not_found(code: str, message: str) -> ApiError:
     return ApiError(404, code, message)
 
 
+def forbidden(code: str, message: str, suggestion: str | None = None) -> ApiError:
+    return ApiError(403, code, message, suggestion)
+
+
 def conflict(code: str, message: str, suggestion: str | None = None) -> ApiError:
     return ApiError(409, code, message, suggestion)
 

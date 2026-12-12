@@ -202,6 +202,12 @@ export interface RevertResponse {
   status: string;
 }
 
+/** Single-use WebSocket credential minted by `POST /runs/{run_id}/stream-ticket`. */
+export interface StreamTicket {
+  ticket: string;
+  expires_in: number;
+}
+
 /** Frames exchanged on `/api/v1/ws/copilot/{run_id}`. */
 export interface CopilotFrame {
   type: "ready" | "thinking" | "token" | "tool" | "done" | "error";

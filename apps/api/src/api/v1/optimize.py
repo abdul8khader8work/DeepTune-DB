@@ -56,7 +56,7 @@ async def optimize_stream(websocket: WebSocket, run_id: str) -> None:
     if state is None:  # pragma: no cover - lifespan guard
         await websocket.close(code=WS_INTERNAL_ERROR)
         return
-    subject = socket_subject(websocket, state)
+    subject = socket_subject(websocket, run_id)
     if subject is None:
         await websocket.close(code=WS_UNAUTHORIZED)
         return

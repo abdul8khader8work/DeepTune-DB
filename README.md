@@ -120,7 +120,7 @@ See `docs/phase-2-backend-api.md` for the endpoint table and reviewer checklist.
 | Duan smearing S | 1.0813 |
 | parameters | 96,514 |
 | ONNX median inference | 0.28 ms |
-| tests (api / ml-engine) | 126 / 110 |
+| tests (api / ml-engine) | 156 / 110 |
 <!-- END GENERATED METRICS -->
 
 > All latency and quality numbers above are generated from `artifacts/metrics.json`; do not edit
@@ -139,6 +139,11 @@ See `docs/phase-3-ml-engine.md` for the graph contract, pruning table, and full 
   clients; the console never calls it. Both sockets register in a connection registry and are
   unregistered in a `finally`, and uvicorn's 30s + 10s heartbeat evicts dead peers, so a closed
   tab cannot leak a zombie connection.
+- **Scoped sockets, no bearer in the URL:** every run records the JWT subject that created it.
+  The console trades its bearer for a single-use, 30-second, run-bound ticket at
+  `POST /runs/{run_id}/stream-ticket` and subscribes with `?ticket=`. A socket may only read a run
+  owned by the same subject (`4403` otherwise); an untagged historical run is readable by nobody,
+  and a reused or expired ticket closes `4401`.
 - **Engine loaded once:** `PlanOptimizer` is constructed in the FastAPI `lifespan` on a worker
   thread, never inside a route. `GET /engine/status` reports the loaded checkpoint, parameter count,
   device, layer/head configuration, and the active inference `runtime` (`onnx`, `torch`, or

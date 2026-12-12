@@ -16,6 +16,8 @@ from src.schemas.analysis import (
     IndexRecommendation,
 )
 from src.services.runs import RecommendationState, Run
+from src.services.tickets import issue_ticket
+from ws_helpers import mint_ticket, ws_url
 
 RESULT = AnalysisResult(
     run_id="run-test",
@@ -123,10 +125,9 @@ def test_copilot_streams_the_explanation(
 ) -> None:
     _seed_run(client)
     token = create_access_token("pytest", settings)
+    ticket = mint_ticket(client, token, "run-test")
 
-    with client.websocket_connect(
-        f"/api/v1/ws/copilot/run-test?token={token}"
-    ) as socket:
+    with client.websocket_connect(ws_url("copilot", "run-test", ticket)) as socket:
         ready = socket.receive_json()
         assert ready["type"] == "ready"
         assert ready["engine"] == "gnn"
@@ -152,11 +153,10 @@ def test_copilot_thinks_before_every_tool_and_streams_in_small_chunks(
 ) -> None:
     _seed_run(client)
     token = create_access_token("pytest", settings)
+    ticket = mint_ticket(client, token, "run-test")
 
     frames = []
-    with client.websocket_connect(
-        f"/api/v1/ws/copilot/run-test?token={token}"
-    ) as socket:
+    with client.websocket_connect(ws_url("copilot", "run-test", ticket)) as socket:
         socket.receive_json()
         while True:
             frame = socket.receive_json()
@@ -179,10 +179,9 @@ def test_copilot_answers_a_follow_up_question(
 ) -> None:
     _seed_run(client)
     token = create_access_token("pytest", settings)
+    ticket = mint_ticket(client, token, "run-test")
 
-    with client.websocket_connect(
-        f"/api/v1/ws/copilot/run-test?token={token}"
-    ) as socket:
+    with client.websocket_connect(ws_url("copilot", "run-test", ticket)) as socket:
         socket.receive_json()
         while socket.receive_json()["type"] != "done":
             continue
@@ -203,7 +202,7 @@ def test_copilot_answers_a_follow_up_question(
     assert "symbolic_filter" in tools
 
 
-def test_copilot_rejects_a_missing_token(client: TestClient) -> None:
+def test_copilot_rejects_a_missing_ticket(client: TestClient) -> None:
     _seed_run(client)
     with pytest.raises(WebSocketDisconnect) as excinfo:
         with client.websocket_connect("/api/v1/ws/copilot/run-test"):
@@ -214,10 +213,8 @@ def test_copilot_rejects_a_missing_token(client: TestClient) -> None:
 def test_copilot_rejects_an_unknown_run(
     client: TestClient, settings: Settings
 ) -> None:
-    token = create_access_token("pytest", settings)
+    ticket = issue_ticket("does-not-exist", "pytest")
     with pytest.raises(WebSocketDisconnect) as excinfo:
-        with client.websocket_connect(
-            f"/api/v1/ws/copilot/does-not-exist?token={token}"
-        ):
+        with client.websocket_connect(ws_url("copilot", "does-not-exist", ticket)):
             pass
     assert excinfo.value.code == 4404

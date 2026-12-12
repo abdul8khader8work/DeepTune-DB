@@ -18,6 +18,7 @@ from src.services.ws_registry import (
     copilot_registry,
     registry,
 )
+from ws_helpers import mint_ticket, ws_url
 
 RESULT = AnalysisResult(
     run_id="ws-test",
@@ -115,9 +116,8 @@ def test_rapid_connect_disconnect_no_leak(
     for index in range(10):
         run_id = f"stress-test-{index}"
         _seed_run(client, run_id)
-        with client.websocket_connect(
-            f"/api/v1/ws/copilot/{run_id}?token={token}"
-        ) as socket:
+        ticket = mint_ticket(client, token, run_id)
+        with client.websocket_connect(ws_url("copilot", run_id, ticket)) as socket:
             assert socket.receive_json()["type"] == "ready"
         # Abrupt close: the handler's finally block must drop the peer.
         assert _wait_for(lambda: copilot_registry.active_count == baseline), (
@@ -133,10 +133,9 @@ def test_live_socket_registers_and_unregisters(
     token = create_access_token("pytest", settings)
     _seed_run(client, "live-test")
     baseline = copilot_registry.active_count
+    ticket = mint_ticket(client, token, "live-test")
 
-    with client.websocket_connect(
-        f"/api/v1/ws/copilot/live-test?token={token}"
-    ) as socket:
+    with client.websocket_connect(ws_url("copilot", "live-test", ticket)) as socket:
         assert socket.receive_json()["type"] == "ready"
         assert copilot_registry.active_count == baseline + 1
 
