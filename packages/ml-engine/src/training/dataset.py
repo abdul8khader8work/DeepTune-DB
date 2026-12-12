@@ -41,7 +41,7 @@ class PlanGraphDataset(Dataset[Data]):
             # does NOT collapse baseline/indexed variants of one query.
             group = getattr(sample, "template_id", None)
             if group is None:
-                group = shape_group_id(sample.plan)
+                group = shape_group_id(sample.plan["Plan"])
                 logger.debug("no template_id; falling back to shape grouping")
             if isinstance(group, str):
                 # Hash string template ids to stable int64 (no Python hash()

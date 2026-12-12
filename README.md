@@ -115,14 +115,14 @@ See `docs/phase-2-backend-api.md` for the endpoint table and reviewer checklist.
 <!-- BEGIN GENERATED METRICS -->
 | metric | value |
 |---|---|
-| Spearman ρ (test, random split) | 0.9609 |
-| Spearman ρ (tier 3) | 0.956 |
-| MAE | 140.72 ms |
-| median Q-error | 1.113 |
-| Duan smearing S | 1.0813 |
+| Spearman ρ (test, grouped split) | 0.9726 |
+| Spearman ρ (tier 3) | 0.9684 |
+| MAE | 92.09 ms |
+| median Q-error | 1.0701 |
+| Duan smearing S | 0.9757 |
 | parameters | 96,514 |
-| ONNX median inference | 0.28 ms |
-| tests (api / ml-engine) | 164 / 110 |
+| ONNX median inference | 0.39 ms |
+| tests (api / ml-engine) | 164 / 112 |
 <!-- END GENERATED METRICS -->
 
 > All latency and quality numbers above are generated from `artifacts/metrics.json`; do not edit

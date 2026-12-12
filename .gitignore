@@ -56,6 +56,7 @@ docs/*
 !/docs/phase-3-ml-engine.md
 !/docs/phase-4-integration.md
 !/docs/patch-4-report.md
+!/docs/grouped-split-repair.md
 !/docs/blueprints/
 docs/blueprints/*
 !/docs/blueprints/*.md

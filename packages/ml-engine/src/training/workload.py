@@ -13,6 +13,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Any
 
+from parsers.fingerprint import shape_group_id
 from parsers.schema import ColumnStats, SchemaCatalog, TableStats
 
 
@@ -297,13 +298,14 @@ def generate_workload(
         raise ValueError("count must be non-negative")
     schema = catalog or build_demo_catalog()
     rng = random.Random(seed)
-    # A1: template provenance for grouped splits — every sample from one
-    # generate_workload call shares the tier+seed template id.
-    template_id = f"t{tier}-{seed}"
     samples: list[WorkloadSample] = []
     for index in range(count):
         root = _BUILDERS[tier](schema, rng)
         payload, milliseconds = _wrap_payload(root, rng)
+        # Grouped split fix: use structural shape as template_id so identical
+        # plan shapes form a group, allowing split_dataset to properly
+        # distribute shapes across train/val instead of entire tiers.
+        template_id = str(shape_group_id(root))
         samples.append(
             WorkloadSample(
                 query_id=f"t{tier}-{seed}-{index:05d}",

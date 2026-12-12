@@ -8,7 +8,7 @@ import pytest
 
 from parsers.schema import SchemaCatalog
 from training.dataset import PlanGraphDataset, split_dataset
-from training.workload import WorkloadSample
+from training.workload import WorkloadSample, build_demo_catalog, generate_workload
 
 
 def _sample(query_id: str, template_id: str | None, execution_time_ms: float = 1.0) -> WorkloadSample:
@@ -107,3 +107,39 @@ def test_impossible_grouping_raises(
         split_dataset(
             PlanGraphDataset.from_samples(corpus_of_one_group, catalog), 4, 1
         )
+
+
+def test_grouped_split_prevents_structural_leakage() -> None:
+    """No structural shape may appear in both the train and val sides.
+
+    This is the end-to-end case: the corpus comes from the real generator, so
+    it fails if generate_workload ever collapses provenance per tier again.
+    """
+    catalog = build_demo_catalog()
+    samples: list[WorkloadSample] = []
+    for tier in (1, 2, 3):
+        samples.extend(generate_workload(tier, 50, 42, catalog).samples)
+
+    ds = PlanGraphDataset.from_samples(samples, catalog)
+    train, val = split_dataset(ds, val_size=30, seed=999, grouped=True)
+
+    train_shapes = {int(g.shape_group.item()) for g in train.graphs}
+    val_shapes = {int(g.shape_group.item()) for g in val.graphs}
+    intersection = train_shapes & val_shapes
+    assert not intersection, (
+        f"Data leakage detected! {len(intersection)} query shapes appear in "
+        f"both train and val sets. Grouped split failed to isolate structures."
+    )
+
+
+def test_template_id_granularity() -> None:
+    """generate_workload must group by shape, not by tier."""
+    catalog = build_demo_catalog()
+    samples = generate_workload(3, 100, 123, catalog).samples
+
+    unique_ids = {s.template_id for s in samples}
+    # A per-tier id would yield exactly 1.
+    assert len(unique_ids) > 10, (
+        f"Template ids are too coarse ({len(unique_ids)} unique ids for 100 "
+        f"samples); expected structural granularity, got per-tier grouping."
+    )

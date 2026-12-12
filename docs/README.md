@@ -18,6 +18,7 @@ Written as each phase was verified, each ending with a reviewer checklist and a 
 | [`phase-3-ml-engine.md`](phase-3-ml-engine.md) | `packages/ml-engine/` | EXPLAIN→PyG parser, GATv2 cost model, pruning, beam search |
 | [`phase-4-integration.md`](phase-4-integration.md) | web + API + engine | live DAG, WebSocket progress + copilot streaming, ONNX inference, the DAG morph (§6.1) |
 | [`patch-4-report.md`](patch-4-report.md) | cross-cutting | Duan smearing fix, hypopg validation, production weights, documented conflicts |
+| [`grouped-split-repair.md`](grouped-split-repair.md) | `packages/ml-engine/` | shape-level `template_id`, grouped validation split, honest retrain numbers, residual train/test shape overlap |
 
 ## Design specifications (`blueprints/`)
 
@@ -35,6 +36,7 @@ Each file carries a header saying whether it shipped as written or was supersede
 | [`PATCHFILE_UNBLOCK.md`](blueprints/PATCHFILE_UNBLOCK.md) | landing the local commits on `origin/main`, proving remote state and CI, scope labels | operational |
 | [`PATCHFILE_2.0.md`](blueprints/PATCHFILE_2.0.md) | null-contract, VACUUM, neuro-symbolic loop, GNN over-smoothing | shipped |
 | [`PATCHFILE_3.0.md`](blueprints/PATCHFILE_3.0.md) | socket zombies, Redis→in-memory, tmpfs, benchmarking prose, polling | shipped |
+| [`GROUPED_SPLIT_LEAKAGE_REPAIR.md`](blueprints/GROUPED_SPLIT_LEAKAGE_REPAIR.md) | shape-level provenance, split-integrity tests, honest retrain | shipped; ρ prediction superseded |
 
 ### Naming note
 

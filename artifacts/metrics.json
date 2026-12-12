@@ -1,16 +1,16 @@
 {
-  "generated_at": "2026-12-11T00:00:00Z",
+  "generated_at": "2026-12-12T11:23:12Z",
   "checkpoint": "demo-final.pt",
-  "split_method": "random",
-  "spearman_rho_test": 0.9609,
-  "spearman_rho_tier3": 0.956,
-  "mae_ms": 140.72,
-  "median_q_error": 1.113,
-  "smearing_factor": 1.0813,
+  "split_method": "grouped",
+  "spearman_rho_test": 0.9726,
+  "spearman_rho_tier3": 0.9684,
+  "mae_ms": 92.09,
+  "median_q_error": 1.0701,
+  "smearing_factor": 0.9757,
   "parameters": 96514,
-  "onnx_median_ms": 0.28,
+  "onnx_median_ms": 0.39,
   "tests": {
     "api": 164,
-    "ml_engine": 110
+    "ml_engine": 112
   }
 }

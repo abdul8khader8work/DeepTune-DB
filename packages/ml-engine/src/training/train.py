@@ -224,6 +224,7 @@ def train(args: argparse.Namespace) -> dict[str, float]:
         "model_config": asdict(model_config),
         "dropout": MODEL_DROPOUT,
         "guc_fingerprint": args.guc_fingerprint,
+        "split_method": "grouped",
     }
     metrics_path = output.with_suffix(".metrics.json")
     metrics_path.write_text(json.dumps(report, indent=2), encoding="utf-8")

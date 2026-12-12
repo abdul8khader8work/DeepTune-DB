@@ -32,16 +32,27 @@ python -m venv .venv
 ```bash
 cd packages/ml-engine
 PYTHONPATH=src .venv/Scripts/python -m training.train \
-  --epochs 120 --train-per-tier 400 500 800 --val-size 150 --test-size 200 \
+  --epochs 120 --train-per-tier 1500 1700 1800 --val-size 150 --test-size 200 \
   --out weights/demo-final.pt
 PYTHONPATH=src .venv/Scripts/python -m training.evaluate \
   --checkpoint weights/demo-final.pt --tier 3
 ```
 
-`PYTHONPATH=src` is only needed for the module CLIs; installing with
-`pip install -e .` also works. Weights are never committed. The reported
-held-out tier-3 result is ρ = 0.93 with MAE = 168 ms; see
-`docs/phase-3-ml-engine.md` for the full table.
+`make ml-train-full` runs the same recipe. `PYTHONPATH=src` is only needed for
+the module CLIs; installing with `pip install -e .` also works. Weights are
+never committed.
+
+Samples carry a `template_id` derived from the plan shape (`shape_group_id`), and
+validation is carved out with a grouped split, so a plan shape cannot appear on
+both sides of the train/validation boundary. The shipped checkpoint scores
+ρ = 0.9684 with MAE = 93.12 ms on a fresh 200-sample tier-3 draw
+(`training.evaluate --tier 3 --seed 999`), and ρ = 0.9726 with MAE = 92.09 ms
+and median Q-error 1.0701 on the mixed-tier test split. Duan's smearing factor
+is calibrated on the grouped validation split (`S = 0.9757`, the value stored in
+the checkpoint and applied at inference); measured on the test split it is
+`1.023`. See
+[`../../docs/grouped-split-repair.md`](../../docs/grouped-split-repair.md) for the
+before/after comparison and the residual shape overlap between train and test.
 
 ## Inference
 
