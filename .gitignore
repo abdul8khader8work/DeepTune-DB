@@ -63,6 +63,7 @@ docs/blueprints/*
 # Not published: byte-identical duplicate of the OPS spec, and agent scaffolding.
 /docs/blueprints/PATCHFILE_UI.md
 /docs/blueprints/REVIEWER_AND_ENFORCER.md
+/docs/blueprints/DeepTune-DB Final Defense Protocol.md
 QU/
 AGENTS.md
 apps/api/.env

@@ -140,6 +140,45 @@ only the split *inside* the validation pool is group-clean. Early stopping there
 measures rank correlation on shapes the model may already have seen, which is the
 standard "validation is not test" trade-off, not leakage across the split boundary.
 
+## Topological Generalization
+
+The 35.2% figure above is the honest boundary of the claim this project makes. It is not a
+defect that can be described away, and it is not "leakage eliminated": it is a measured
+limit on what the published ρ means.
+
+**What a shape group is.** `shape_group_id` walks the plan tree and keeps the ordered node
+types and relation names, stripping index names and join types. Two plans in one group
+therefore share a node/relation sequence but may differ in join algorithm, index choice,
+aliases and selectivity — exactly the properties the model is asked to reason about.
+Grouping on that key stops one structure from being partitioned across the validation
+boundary; it does not make two plans identical.
+
+**What the grouped split guarantees.** Inside the validation pool, whole groups move
+together: `test_grouped_split_prevents_structural_leakage` generates a real workload and
+asserts zero shared shapes between train and validation. Early stopping therefore compares
+the model against plans whose structure is absent from the training partition.
+
+**What it does not guarantee.** The test workload is a separate
+`generate_workload(3, 200, seed + 202)` draw, so grouping cannot stop the same shape being
+drawn again. 63 of 179 test groups (35.2%) also occur in the training draw. The published
+ρ = 0.9726 and MAE = 92.09 ms are computed over the whole test set, which mixes those 63
+seen-topology groups with 116 (64.8%) groups the model has never seen. The disjoint subset
+has not been scored separately, so no claim is made about its score; splitting it out is
+future work.
+
+**Why the aggregate number is still reported.** DeepTune is a workload-specific cost model:
+the deployment target is a schema and query mix the model was trained around, and its job
+is to estimate and rank plans of familiar shape whose literals and selectivity differ.
+Generalising to an unseen topology is a harder, different claim, and this test set does not
+test it in isolation. Stating the overlap is what keeps the number usable: a reviewer can
+see exactly which generalisation was measured.
+
+**Future work.** (a) Draw one pool and make a three-way group split so train, validation and
+test are mutually group-disjoint. (b) Hold out entire query families (for example all
+TPC-H Q3 variants) for a zero-shot topology test. (c) Report ρ/MAE on the disjoint subset
+alongside the aggregate. Each changes the corpus definition and therefore every published
+number, so each needs its own retrain.
+
 ## Verification log
 
 ```

@@ -122,7 +122,7 @@ See `docs/phase-2-backend-api.md` for the endpoint table and reviewer checklist.
 | Duan smearing S | 0.9757 |
 | parameters | 96,514 |
 | ONNX median inference | 0.39 ms |
-| tests (api / ml-engine) | 164 / 112 |
+| tests (api / ml-engine) | 165 / 112 |
 <!-- END GENERATED METRICS -->
 
 > All latency and quality numbers above are generated from `artifacts/metrics.json`; do not edit
@@ -205,7 +205,9 @@ DeepTune-DB/
 └── Makefile                  # install / dev / build / lint / api / ml / compose
 ```
 
-Model weights live in `packages/ml-engine/weights/` and are git-ignored.
+Model weights live in `packages/ml-engine/weights/` and are git-ignored. They are published as
+release assets; `scripts/bootstrap_weights.sh` (or `.bat` on Windows) downloads and checksum-verifies
+the checkpoint and its ONNX export, so a fresh clone runs the GNN demo without training first.
 
 ---
 
@@ -215,6 +217,7 @@ Model weights live in `packages/ml-engine/weights/` and are git-ignored.
 
 ```bash
 cp .env.example .env          # fill in JWT_SECRET and CREDENTIAL_ENCRYPTION_KEY
+./scripts/bootstrap_weights.sh  # pre-trained GNN checkpoint + ONNX, checksum-verified
 docker compose up -d --build  # metadata_db, target_db, shadow_db, api, web, nginx
 
 cd apps/api
@@ -243,8 +246,12 @@ Open <http://localhost:3000>, paste the token into `localStorage["deeptune.token
 `GATv2 (neuro-symbolic)` when the engine loaded, or `heuristic fallback` with the reason in its
 tooltip. Check <http://localhost:8000/api/v1/engine/status> for the same information as JSON.
 
-The demo checkpoint is git-ignored, so train it first (see the ML engine section) or run with
-`ML_ENABLED=false` to use the Phase 2 heuristic recommender.
+The demo checkpoint is git-ignored. `scripts/bootstrap_weights.sh` (Windows:
+`scripts\bootstrap_weights.bat`) downloads it from the `v1.0` release and verifies
+both SHA-256 digests; without it the API serves the Phase 2 heuristic recommender
+(`ML_ENABLED=false` forces that path). If the download fails the script exits 1
+without leaving a partial file, and the engine loader degrades to heuristics instead
+of failing startup.
 
 ### Frontend only
 
@@ -330,6 +337,38 @@ Exactly four button variants are permitted: **Primary**, **Secondary**, **Ghost*
 | `⌘K` / `Ctrl+K` | Command palette |
 | `⌘↵` / `Ctrl+Enter` | Run & optimize |
 | `Esc` | Close palette |
+
+---
+
+## Limitations & Future Work
+
+DeepTune is a working research prototype, not a production query optimiser. The limits
+below are measured or structural, not hypothetical.
+
+- **Test shapes overlap training shapes.** The grouped split makes the *validation* pool
+  group-clean, but the test workload is drawn separately, so 35% of test shape groups
+  (63 of 179) also occur in the training draw. The reported ρ and MAE therefore describe
+  generalisation to new parameterisations of seen topologies plus unseen shapes, not
+  zero-shot topology generalisation. See
+  [`docs/grouped-split-repair.md`](docs/grouped-split-repair.md#topological-generalization)
+  for the split-out numbers, the exact group definition, and the future work that would
+  close the gap.
+- **Synthetic corpus.** Training and evaluation use a 5,000-plan TPC-H-like generator, not
+  TPC-H, TPC-DS or IMDB. A real `EXPLAIN (ANALYZE)` corpus needs a live PostgreSQL
+  instance and is not collected yet.
+- **Estimated vs measured latency.** The right-pane "after" number is the GATv2 estimate
+  (Duan-smearing-corrected) unless a shadow index was applied and re-measured. Every
+  measured value follows the median-of-5 protocol; the two are labelled differently in the
+  UI and must not be quoted interchangeably.
+- **Recommendations, not rewrites.** The engine proposes indexes only. Query rewriting was
+  specified but is not implemented, and DDL is never applied automatically: the UI emits
+  `CREATE INDEX CONCURRENTLY` for review.
+- **Graceful degradation.** Without the checkpoint the API serves the heuristic fallback.
+  The demo then runs, but the GNN attention map is absent — the Inspector says so instead
+  of inventing a score.
+- **Single-node demo scale.** The stack runs on one machine with a disk-backed shadow
+  database; the documented demo dataset ceiling is about 50 MB because hypopg validation
+  and `EXPLAIN (ANALYZE)` become slow above it.
 
 ---
 
