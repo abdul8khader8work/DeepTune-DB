@@ -40,6 +40,7 @@ class RunSnapshot:
     connection_id: str
     status: str
     progress: int
+    subject: str | None = None
     engine: str | None = None
     error: str | None = None
     result: AnalysisResult | None = None
@@ -86,11 +87,12 @@ class PostgresRunArchive:
             await self._pool.execute(
                 """
                 INSERT INTO analysis_runs
-                    (run_id, connection_id, status, progress, engine, error, result)
-                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+                    (run_id, connection_id, status, progress, subject, engine, error, result)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
                 ON CONFLICT (run_id) DO UPDATE
                 SET status = EXCLUDED.status,
                     progress = EXCLUDED.progress,
+                    subject = EXCLUDED.subject,
                     engine = EXCLUDED.engine,
                     error = EXCLUDED.error,
                     result = EXCLUDED.result,
@@ -100,6 +102,7 @@ class PostgresRunArchive:
                 connection_key,
                 snapshot.status,
                 snapshot.progress,
+                snapshot.subject,
                 snapshot.engine,
                 snapshot.error,
                 payload,

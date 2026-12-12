@@ -92,6 +92,7 @@ class RunRegistry:
             connection_id=run.connection_id,
             status=run.status,
             progress=run.progress,
+            subject=run.subject,
             engine=run.result.engine if run.result is not None else None,
             error=run.error,
             result=run.result,

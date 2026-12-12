@@ -31,7 +31,7 @@ def test_migrations_directory_is_a_single_head() -> None:
     assert result.returncode == 0, result.stderr
     heads = [line for line in result.stdout.splitlines() if line.strip()]
     assert len(heads) == 1, heads
-    assert heads[0].startswith("0001_baseline")
+    assert heads[0].startswith("0002_run_subject")
 
 
 @pytest.mark.integration
@@ -68,6 +68,7 @@ def test_upgrade_head_reproduces_the_metadata_schema() -> None:
         ("analysis_runs", "error"),
         ("analysis_runs", "result"),
         ("analysis_runs", "updated_at"),
+        ("analysis_runs", "subject"),
     } <= columns
 
     downgrade = _alembic("downgrade", "base", dsn=dsn)
