@@ -46,8 +46,22 @@ Thumbs.db
 .vscode/
 *.swp
 
-# Agent working material — kept secret from GitHub
-docs/
+# Agent working material — kept local. Only the curated documentation set below is
+# published; everything else under docs/ (binary originals, scratch notes, private
+# viva prep) stays out of the repository.
+docs/*
+!/docs/README.md
+!/docs/phase-1-ui-skeleton.md
+!/docs/phase-2-backend-api.md
+!/docs/phase-3-ml-engine.md
+!/docs/phase-4-integration.md
+!/docs/patch-4-report.md
+!/docs/blueprints/
+docs/blueprints/*
+!/docs/blueprints/*.md
+# Not published: byte-identical duplicate of the OPS spec, and agent scaffolding.
+/docs/blueprints/PATCHFILE_UI.md
+/docs/blueprints/REVIEWER_AND_ENFORCER.md
 QU/
 AGENTS.md
 apps/api/.env

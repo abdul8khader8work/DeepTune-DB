@@ -36,9 +36,11 @@ Everything lives under `docs/`:
 | `docs/phase-2-backend-api.md` | FastAPI contracts, SQL guard, EXPLAIN sandbox, hypopg |
 | `docs/phase-3-ml-engine.md` | parser, GATv2, pruning, beam search, metrics |
 | `docs/phase-4-integration.md` | web → API → engine wiring, copilot, DAG morph |
-| `docs/blueprints/` | the source-of-truth blueprint documents (`.docx`/`.pdf`/`.xlsx`) |
+| `docs/blueprints/` | the design specifications, Markdown only (`.md`) |
 
-`AGENTS.md` (the project constitution) stays at the repository root because tooling reads it there.
+The binary source documents (`.docx`/`.pdf`/`.xlsx`) and the agent constitution `AGENTS.md` are
+agent working material: they stay local and are git-ignored, so a fresh clone has the Markdown
+specification and the phase records only.
 
 ---
 
@@ -190,7 +192,7 @@ DeepTune-DB/
 ├── packages/
 │   └── ml-engine/            # PyTorch/PyG engine (Phase 3)
 │       ├── src/parsers/      # EXPLAIN JSON -> PyG graph
-│       ├── src/models/       # 3-layer GATv2 + attention pooling
+│       ├── src/models/       # 2-layer GATv2 + residual (`skip_proj`) + attention pooling
 │       ├── src/search/       # symbolic pruning + beam search
 │       ├── src/training/     # workload, datasets, metrics, CLIs
 │       ├── src/inference.py  # PlanOptimizer facade for Phase 4
@@ -198,7 +200,7 @@ DeepTune-DB/
 ├── infra/                    # Postgres init, hypopg shadow DB, nginx
 ├── docs/                     # phase records + docs/blueprints/ (source-of-truth specs)
 ├── docker-compose.yml        # metadata + target + shadow + api + web + nginx
-├── AGENTS.md                 # Project constitution (boundaries + never-list)
+├── AGENTS.md                 # Project constitution (local only, git-ignored)
 ├── .env.example              # Environment template (no secrets)
 └── Makefile                  # install / dev / build / lint / api / ml / compose
 ```
