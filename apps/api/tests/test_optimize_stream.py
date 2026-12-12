@@ -33,6 +33,7 @@ def _seed(client: TestClient, run_id: str, status: str = "completed") -> None:
     app.state.deeptune.runs._runs[run_id] = Run(  # noqa: SLF001 - test seam
         run_id=run_id,
         connection_id="conn-1",
+        subject="pytest",
         status=status,  # type: ignore[arg-type]
         progress=100 if status == "completed" else 30,
         log="Analysis complete." if status == "completed" else "Capturing the baseline…",

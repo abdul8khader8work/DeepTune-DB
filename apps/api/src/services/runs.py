@@ -54,6 +54,9 @@ class RecommendationState:
 class Run:
     run_id: str
     connection_id: str
+    #: JWT subject that created the run. ``None`` means "untagged" (a run that
+    #: predates ownership tagging); the socket ACL fails closed on those.
+    subject: str | None = None
     status: RunStateLiteral = "queued"
     progress: int = 0
     log: str = "Analysis queued."
@@ -101,8 +104,10 @@ class RunRegistry:
         except Exception:
             logger.warning("Could not archive run %s", snapshot.run_id, exc_info=True)
 
-    async def create(self, connection_id: str) -> Run:
-        run = Run(run_id=str(uuid.uuid4()), connection_id=connection_id)
+    async def create(self, connection_id: str, subject: str | None = None) -> Run:
+        run = Run(
+            run_id=str(uuid.uuid4()), connection_id=connection_id, subject=subject
+        )
         async with self._lock:
             self._runs[run.run_id] = run
             self._sweep_locked()

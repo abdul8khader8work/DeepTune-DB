@@ -9,6 +9,9 @@ returns the run id, but progress is streamed here rather than polled:
 ``server -> client``  ``{"type": "error", "seq": 9, "payload": {...}}``
 ``server -> client``  ``{"type": "ping"}`` every 30 s
 
+Close codes: ``4401`` missing/invalid credential, ``4403`` the run belongs to a
+different subject, ``4404`` unknown run, ``1011`` unexpected server fault.
+
 ``seq`` is monotonic per run. A client that connects mid-run receives a
 snapshot, and the sequence number lets it discard a stale snapshot that raced a
 live broadcast. The endpoint is registry-backed, so a browser that closes
@@ -23,11 +26,13 @@ import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from src.api.v1.sockets import (
+    WS_FORBIDDEN,
     WS_INTERNAL_ERROR,
     WS_NOT_FOUND,
     WS_UNAUTHORIZED,
-    socket_authorised,
+    socket_may_read,
     socket_state,
+    socket_subject,
 )
 from src.services.ws_registry import optimize_registry
 
@@ -51,13 +56,18 @@ async def optimize_stream(websocket: WebSocket, run_id: str) -> None:
     if state is None:  # pragma: no cover - lifespan guard
         await websocket.close(code=WS_INTERNAL_ERROR)
         return
-    if not socket_authorised(websocket, state):
+    subject = socket_subject(websocket, state)
+    if subject is None:
         await websocket.close(code=WS_UNAUTHORIZED)
         return
 
     run = await state.runs.get(run_id)
     if run is None:
         await websocket.close(code=WS_NOT_FOUND)
+        return
+    if not socket_may_read(subject, run.subject):
+        # 4403: authenticated, but this run belongs to someone else.
+        await websocket.close(code=WS_FORBIDDEN)
         return
 
     await websocket.accept()

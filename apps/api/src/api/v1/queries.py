@@ -28,6 +28,7 @@ async def analyze_query(
     request: Request,
     payload: QueryAnalysisRequest,
     background: BackgroundTasks,
+    subject: str = Depends(require_auth),
 ) -> AnalyzeAccepted:
     state = get_state(request)
     try:
@@ -39,7 +40,7 @@ async def analyze_query(
             "Send exactly one read-only SELECT statement.",
         ) from exc
 
-    run = await state.runs.create(payload.connection_id)
+    run = await state.runs.create(payload.connection_id, subject)
     background.add_task(
         pipeline.execute,
         run.run_id,

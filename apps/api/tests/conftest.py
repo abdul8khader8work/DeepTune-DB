@@ -14,6 +14,9 @@ os.environ.update(
         "SHADOW_DB_DSN": "",
         "ANALYZE_RATE_LIMIT": "1000/minute",
         "CORS_ORIGINS": "http://localhost:3000",
+        # apps/api/.env turns demo mode on for live presentations. Tests must pin
+        # it off or every auth assertion silently bypasses the JWT.
+        "DEMO_MODE": "false",
         # The copilot's typing illusion is wall-clock; tests must not wait on it.
         "COPILOT_STREAM_DELAY_MS": "0",
         "COPILOT_THINKING_DELAY_MS": "0",

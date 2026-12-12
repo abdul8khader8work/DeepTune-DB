@@ -73,6 +73,7 @@ def _seed_run(client: TestClient, run_id: str = "run-test") -> None:
     state.runs._runs[run_id] = Run(  # noqa: SLF001 - test seam
         run_id=run_id,
         connection_id="conn-1",
+        subject="pytest",
         status="completed",
         progress=100,
         log="Analysis complete.",

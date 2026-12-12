@@ -1,20 +1,26 @@
 """Shared state/auth helpers for the two WebSocket endpoints.
 
-Browsers cannot set an ``Authorization`` header on a WebSocket handshake, so
-both sockets take the same HS256 bearer token as a ``?token=`` query parameter.
-The close codes are part of the wire contract: ``4401`` for a bad token and
-``4404`` for an unknown run. ``1011`` is an unexpected server fault.
+Browsers cannot set an ``Authorization`` header on a WebSocket handshake, so a
+socket presents a credential as a query parameter. Close codes are part of the
+wire contract:
+
+``4401`` missing or invalid credential, ``4403`` the run belongs to another
+subject, ``4404`` unknown run, ``1011`` unexpected server fault.
+
+There is no demo-mode bypass here. Demo mode still resolves a subject (the
+sentinel token the console injects), so a socket can never subscribe to an
+arbitrary run just because ``DEMO_MODE`` is on.
 """
 
 from __future__ import annotations
 
 from fastapi import WebSocket
 
-from src.api.deps import AppState
+from src.api.deps import AppState, resolve_subject
 from src.core.errors import ApiError
-from src.core.security import decode_access_token
 
 WS_UNAUTHORIZED = 4401
+WS_FORBIDDEN = 4403
 WS_NOT_FOUND = 4404
 WS_INTERNAL_ERROR = 1011
 
@@ -24,25 +30,32 @@ def socket_state(websocket: WebSocket) -> AppState | None:
     return state if isinstance(state, AppState) else None
 
 
-def socket_authorised(websocket: WebSocket, state: AppState) -> bool:
-    if state.settings.demo_mode:
-        return True
-    if not state.settings.auth_enabled:
-        return True
+def socket_subject(websocket: WebSocket, state: AppState) -> str | None:
+    """Return the authenticated subject, or ``None``. Never bypasses auth."""
     token = websocket.query_params.get("token")
-    if not token:
-        return False
+    if token is None:
+        return None
     try:
-        decode_access_token(token, state.settings)
+        return resolve_subject(token, state.settings)
     except ApiError:
+        return None
+
+
+def socket_may_read(subject: str | None, run_subject: str | None) -> bool:
+    """Strict equality. An untagged historical run is readable by nobody."""
+    if subject is None:
         return False
-    return True
+    if run_subject is None:
+        return False
+    return subject == run_subject
 
 
 __all__ = [
+    "WS_FORBIDDEN",
     "WS_INTERNAL_ERROR",
     "WS_NOT_FOUND",
     "WS_UNAUTHORIZED",
-    "socket_authorised",
+    "socket_may_read",
     "socket_state",
+    "socket_subject",
 ]

@@ -13,7 +13,9 @@ A ``thinking`` frame always precedes a ``tool`` frame by a short pause; the
 client clears its indicator as soon as any other frame arrives.
 
 Auth uses the same HS256 token as the REST surface, passed as a query
-parameter because browsers cannot set headers on a WebSocket handshake.
+parameter because browsers cannot set headers on a WebSocket handshake. The
+socket is then checked against the run's ``subject`` (close code ``4403`` when
+another subject owns it).
 
 Patch 3: every accepted socket is registered in ``copilot_registry`` and the
 registration is removed in a ``finally`` block, so a crashed handler or an
@@ -27,11 +29,13 @@ from collections.abc import Sequence
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from src.api.v1.sockets import (
+    WS_FORBIDDEN,
     WS_INTERNAL_ERROR,
     WS_NOT_FOUND,
     WS_UNAUTHORIZED,
-    socket_authorised,
+    socket_may_read,
     socket_state,
+    socket_subject,
 )
 from src.services import copilot as explainer
 from src.services.ws_registry import copilot_registry
@@ -71,13 +75,18 @@ async def copilot_socket(websocket: WebSocket, run_id: str) -> None:
         await websocket.close(code=WS_INTERNAL_ERROR)
         return
 
-    if not socket_authorised(websocket, state):
+    subject = socket_subject(websocket, state)
+    if subject is None:
         await websocket.close(code=WS_UNAUTHORIZED)
         return
 
     run = await state.runs.get(run_id)
     if run is None or run.result is None:
         await websocket.close(code=WS_NOT_FOUND)
+        return
+    if not socket_may_read(subject, run.subject):
+        # 4403: authenticated, but this run belongs to someone else.
+        await websocket.close(code=WS_FORBIDDEN)
         return
 
     await websocket.accept()
