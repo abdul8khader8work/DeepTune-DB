@@ -65,5 +65,7 @@ jobs:
           if git ls-files | grep -Ei '\.(docx|xlsx|pdf|html)$'; then
             echo "::error::binary blueprint tracked in git"; exit 1
           fi
+      - name: documentation links resolve
+        run: python scripts/check_docs_links.py
       - name: readme metrics match artifact
         run: python scripts/render_metrics.py --check
