@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { ApiError, api, optimizeSocketUrl } from "@/lib/api";
+import { recordRun } from "@/lib/history";
 import { useCopilotStore } from "@/store/useCopilotStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import type { AnalysisResult, OptimizationGoal, OptimizeFrame } from "@/types/api";
@@ -158,6 +159,8 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 
       const result = await awaitRun(accepted.run_id, { onProgress: report });
       set({ phase: "done", progress: 100, result, step: "Analysis complete." });
+      // Local, browser-only history for the History tab (last 20 runs).
+      recordRun(result, sql, goal);
       useCopilotStore.getState().attach(accepted.run_id);
     } catch (error) {
       set({ phase: "error", error: describe(error), step: "Analysis failed." });
