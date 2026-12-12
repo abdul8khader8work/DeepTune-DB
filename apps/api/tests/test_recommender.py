@@ -59,3 +59,10 @@ def test_minimal_storage_returns_one_candidate() -> None:
 def test_unknown_table_is_ignored() -> None:
     validated = validate_sql("SELECT * FROM missing WHERE id = 1", 10_000)
     assert recommend_indexes(validated, TABLES, "balanced") == []
+
+
+def test_heuristic_recommendation_claims_no_model_output() -> None:
+    """The closed-form path never ran a GNN; it must not say it did."""
+    validated = validate_sql(SQL, 10_000)
+    for rec in recommend_indexes(validated, TABLES, "balanced"):
+        assert rec.basis.predicted_speedup == "heuristic_estimate"

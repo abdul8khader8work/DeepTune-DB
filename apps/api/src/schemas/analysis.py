@@ -71,7 +71,9 @@ class FieldBasis(StrictModel):
     storage: MetricBasis = "heuristic_estimate"
     write_impact: MetricBasis = "heuristic_estimate"
     confidence: MetricBasis = "heuristic_estimate"
-    predicted_speedup: MetricBasis = "model_prediction"
+    # Fail closed: an unlabelled recommendation must not claim that a neural
+    # net ran. services/ml.py sets this to "model_prediction" explicitly.
+    predicted_speedup: MetricBasis = "heuristic_estimate"
 
 
 class PlanProvenance(StrictModel):

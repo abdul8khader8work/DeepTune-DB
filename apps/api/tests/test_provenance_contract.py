@@ -1,6 +1,6 @@
 """Provenance contract: every number carries a measured-vs-estimated label."""
 
-from src.schemas.analysis import AnalysisResult, IndexRecommendation
+from src.schemas.analysis import AnalysisResult, FieldBasis, IndexRecommendation
 from src.services.mock_demo import golden_result
 
 FORBIDDEN = ("Shadow validation:", "median-of-5 measured", "GATv2 beam search")
@@ -140,3 +140,25 @@ def test_analysis_result_carries_plan_provenance():
     assert result.plan_provenance.hypopg == 3
     assert result.plan_provenance.offline_builder == 2
     assert result.optimized_metrics_basis == "measured"
+
+
+def test_golden_claims_no_model_output():
+    """A canned payload ran no GNN; it cannot claim model provenance."""
+    r = golden_result("run-x")
+    assert r.source == "golden_path"
+    assert r.engine == "heuristic"
+    for rec in r.recommendations:
+        assert rec.basis.predicted_speedup != "model_prediction", (
+            "golden path ran no forward pass; predicted_speedup must not "
+            "claim model_prediction"
+        )
+
+
+def test_golden_predicted_speedup_is_heuristic():
+    # 1.8 is recommender.py's 1.0 + 0.8 * len(columns) for one column.
+    rec = golden_result("run-x").recommendations[0]
+    assert rec.basis.predicted_speedup == "heuristic_estimate"
+
+
+def test_field_basis_default_is_fail_closed():
+    assert FieldBasis().predicted_speedup == "heuristic_estimate"

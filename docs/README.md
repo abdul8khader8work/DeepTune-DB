@@ -31,6 +31,7 @@ Each file carries a header saying whether it shipped as written or was supersede
 | [`PATCHFILE_MEASUREMENT.md`](blueprints/PATCHFILE_MEASUREMENT.md) | the **UI** spec (U0–U6) — see naming note | partly superseded |
 | [`PATCHFILE_MODELLING.md`](blueprints/PATCHFILE_MODELLING.md) | the **measurement** spec (M1–M5) — see naming note | shipped |
 | [`PATCHFILE_OPS.md`](blueprints/PATCHFILE_OPS.md) | CI, Alembic, socket ownership, stream tickets, generated metrics | shipped |
+| [`PATCHFILE_GOLDEN_BASIS.md`](blueprints/PATCHFILE_GOLDEN_BASIS.md) | provenance labels on the golden-path payload and the closed-form recommender | shipped |
 | [`PATCHFILE_UNBLOCK.md`](blueprints/PATCHFILE_UNBLOCK.md) | landing the local commits on `origin/main`, proving remote state and CI, scope labels | operational |
 | [`PATCHFILE_2.0.md`](blueprints/PATCHFILE_2.0.md) | null-contract, VACUUM, neuro-symbolic loop, GNN over-smoothing | shipped |
 | [`PATCHFILE_3.0.md`](blueprints/PATCHFILE_3.0.md) | socket zombies, Redis→in-memory, tmpfs, benchmarking prose, polling | shipped |

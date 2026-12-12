@@ -45,14 +45,17 @@ GOLDEN_RECOMMENDATION = IndexRecommendation(
     confidence_score=0.67,
     explanation=(
         "Golden-path demo data: 1 equality predicate on "
-        "public.order_items.product_id. Measured against a real index in "
-        "the shadow database before it is shown as a recommendation."
+        "public.order_items.product_id. In the reference run this was measured "
+        "against a real index in the shadow database."
     ),
+    # 1.8 == recommender.py's 1.0 + 0.8 * 1 column. A closed-form formula
+    # produced this number, not a GATv2 forward pass. Do not relabel it
+    # "model_prediction" without changing where the number comes from.
     basis=FieldBasis(
         storage="heuristic_estimate",
         write_impact="heuristic_estimate",
         confidence="heuristic_estimate",
-        predicted_speedup="model_prediction",
+        predicted_speedup="heuristic_estimate",
     ),
 )
 
