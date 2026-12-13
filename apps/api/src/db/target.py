@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import asyncpg
 
 from src.core.config import Settings
-from src.core.errors import gateway_timeout, unauthorized
+from src.core.errors import gateway_timeout, target_auth_failed
 from src.schemas.connections import SSLMode
 
 
@@ -38,7 +38,11 @@ async def connect_target(connection: StoredConnection, settings: Settings) -> as
         asyncpg.InvalidPasswordError,
         asyncpg.InvalidAuthorizationSpecificationError,
     ) as exc:
-        raise unauthorized("Target database rejected the credentials.") from exc
+        raise target_auth_failed(
+            "The target database rejected these credentials.",
+            "Check the database name, user, and password; the role needs SELECT "
+            "on the target tables.",
+        ) from exc
     except (OSError, asyncio.TimeoutError, asyncpg.CannotConnectNowError) as exc:
         raise gateway_timeout(
             f"Could not reach the target database within "

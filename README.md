@@ -122,7 +122,7 @@ See `docs/phase-2-backend-api.md` for the endpoint table and reviewer checklist.
 | Duan smearing S | 0.9757 |
 | parameters | 96,514 |
 | ONNX median inference | 0.39 ms |
-| tests (api / ml-engine) | 168 / 113 |
+| tests (api / ml-engine) | 169 / 113 |
 <!-- END GENERATED METRICS -->
 
 > All latency and quality numbers above are generated from `artifacts/metrics.json`; do not edit

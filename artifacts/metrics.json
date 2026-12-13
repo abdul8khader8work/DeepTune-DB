@@ -10,7 +10,7 @@
   "parameters": 96514,
   "onnx_median_ms": 0.39,
   "tests": {
-    "api": 168,
+    "api": 169,
     "ml_engine": 113
   }
 }

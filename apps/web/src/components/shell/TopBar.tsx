@@ -8,12 +8,14 @@ import { useSessionStore } from "@/store/useSessionStore";
 
 type TopBarProps = {
   onOpenPalette: () => void;
+  onOpenConnect: () => void;
 };
 
 const breadcrumbs = ["public", "orders", "Query #42"];
 
-export function TopBar({ onOpenPalette }: TopBarProps) {
+export function TopBar({ onOpenPalette, onOpenConnect }: TopBarProps) {
   const connectionId = useSessionStore((state) => state.connectionId);
+  const databaseName = useSessionStore((state) => state.databaseName);
   const engine = useSessionStore((state) => state.engine);
   const online = connectionId !== null;
 
@@ -31,14 +33,17 @@ export function TopBar({ onOpenPalette }: TopBarProps) {
         </span>
       </div>
 
-      <div
+      <button
+        type="button"
+        onClick={onOpenConnect}
+        aria-label="Database connection"
+        title={engine?.error ?? engine?.label ?? "Connect a database"}
         className={cn(
-          "ml-2 flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]",
+          "ml-2 flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
           online
-            ? "border-ok/20 bg-ok/10 text-ok"
-            : "border-warn/25 bg-warn/10 text-warn",
+            ? "border-ok/20 bg-ok/10 text-ok hover:border-ok/40"
+            : "border-warn/25 bg-warn/10 text-warn hover:border-warn/50",
         )}
-        title={engine?.error ?? engine?.label}
       >
         <span
           className={cn(
@@ -47,9 +52,9 @@ export function TopBar({ onOpenPalette }: TopBarProps) {
           )}
         />
         <span className="font-medium">
-          {online ? "Connected: target_db" : "No database attached"}
+          {online ? `Connected: ${databaseName ?? "database"}` : "Connect database"}
         </span>
-      </div>
+      </button>
 
       <nav
         aria-label="Breadcrumb"
@@ -85,7 +90,12 @@ export function TopBar({ onOpenPalette }: TopBarProps) {
             ⌘K
           </Kbd>
         </Button>
-        <Button variant="ghost" aria-label="Settings" title="Settings">
+        <Button
+          variant="ghost"
+          aria-label="Settings"
+          title="Database connection"
+          onClick={onOpenConnect}
+        >
           <Settings className="h-3.5 w-3.5" />
         </Button>
         <div

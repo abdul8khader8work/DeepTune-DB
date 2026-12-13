@@ -5,6 +5,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TopBar } from "@/components/shell/TopBar";
 import { StatusBar } from "@/components/shell/StatusBar";
 import { CommandPalette } from "@/components/shell/CommandPalette";
+import { ConnectDialog } from "@/components/shell/ConnectDialog";
 import { LeftPane } from "@/components/left/LeftPane";
 import { CenterPane } from "@/components/center/CenterPane";
 import { RightPane } from "@/components/right/RightPane";
@@ -12,6 +13,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 
 export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
 
   useEffect(() => {
     // Probe the API once on mount so the status bar and schema panel can show
@@ -34,7 +36,10 @@ export function AppShell() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-surface-0">
-      <TopBar onOpenPalette={() => setPaletteOpen(true)} />
+      <TopBar
+        onOpenPalette={() => setPaletteOpen(true)}
+        onOpenConnect={() => setConnectOpen(true)}
+      />
 
       <main className="min-h-0 flex-1" aria-label="Optimizer workspace">
         <PanelGroup direction="horizontal" className="h-full w-full">
@@ -64,6 +69,7 @@ export function AppShell() {
 
       <StatusBar />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <ConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
     </div>
   );
 }

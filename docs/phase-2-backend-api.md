@@ -40,6 +40,12 @@ All canonical routes live under `/api/v1`. `/health` is public; everything else 
 Compatibility aliases (hidden from OpenAPI): `POST /api/connect`, `POST /api/analyze`,
 `POST /api/apply_index` (`{"recommendation_id": "..."}`).
 
+Errors share one envelope: `{"detail": {"error_code", "message", "suggestion"}}`. A bad or
+missing API token is `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer`. A target database
+that rejects the supplied role is `400 TARGET_AUTH_FAILED` and carries no `WWW-Authenticate`
+header, so the client is told to check the database name, user, and password rather than
+mint another token.
+
 ### 3. Security controls
 
 | Requirement | Implementation |

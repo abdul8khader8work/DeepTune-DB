@@ -45,6 +45,15 @@ def unauthorized(message: str = "Missing or invalid bearer token.") -> ApiError:
     )
 
 
+def target_auth_failed(message: str, suggestion: str | None = None) -> ApiError:
+    """The bearer was valid; the *database* refused the supplied role.
+
+    This is deliberately not a 401: a 401 tells the caller to mint a new API
+    token, which is the wrong remedy for a bad database password.
+    """
+    return ApiError(400, "TARGET_AUTH_FAILED", message, suggestion)
+
+
 def not_found(code: str, message: str) -> ApiError:
     return ApiError(404, code, message)
 

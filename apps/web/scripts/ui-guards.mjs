@@ -93,6 +93,53 @@ const checks = [
       );
     },
   ],
+  ["ConnectDialog exists", () => has("src/components/shell/ConnectDialog.tsx")],
+  ["dialog primitive exists", () => has("src/components/ui/dialog.tsx")],
+  [
+    "TopBar exposes a connect control",
+    () => {
+      const source = read("src/components/shell/TopBar.tsx");
+      return (
+        /onOpenConnect/.test(source) &&
+        /aria-label="Database connection"/.test(source)
+      );
+    },
+  ],
+  [
+    "AppShell hosts the connect dialog",
+    () => {
+      const source = read("src/components/shell/AppShell.tsx");
+      return /ConnectDialog/.test(source) && /connectOpen/.test(source);
+    },
+  ],
+  [
+    "ConnectDialog calls the connect endpoint",
+    () => {
+      const source = read("src/components/shell/ConnectDialog.tsx");
+      return /connectWith/.test(source) && /useSessionStore/.test(source);
+    },
+  ],
+  [
+    "session store posts /databases/connect",
+    () => {
+      const source = read("src/store/useSessionStore.ts");
+      return /connectWith/.test(source) && /api\.connect\(payload\)/.test(source);
+    },
+  ],
+  [
+    "connect failure renders a visible alert",
+    () => {
+      const source = read("src/components/shell/ConnectDialog.tsx");
+      return /role="alert"/.test(source) && /setError/.test(source);
+    },
+  ],
+  [
+    "TopBar shows the connected database name",
+    () => {
+      const source = read("src/components/shell/TopBar.tsx");
+      return /databaseName/.test(source) && /Connected: /.test(source);
+    },
+  ],
 ];
 
 let failed = 0;
