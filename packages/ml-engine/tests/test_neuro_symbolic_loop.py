@@ -169,6 +169,10 @@ def test_partial_prefetch_is_disclosed_in_the_trace(
 def test_plan_requests_respects_the_prefetch_limit(
     optimizer: PlanOptimizer, join_sql: str, catalog: SchemaCatalog
 ) -> None:
+    available = len(generate_candidates(join_sql, catalog).candidates)
     requests = optimizer.plan_requests(join_sql, catalog, limit=3)
-    assert len(requests) == 3
+    # The property is the cap, not a fixed candidate count: the symbolic engine
+    # prunes primary-key columns, so "3" depends on the catalog.
+    assert len(requests) == min(3, available)
+    assert requests
     assert all(request.depth == 1 for request in requests)

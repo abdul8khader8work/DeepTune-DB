@@ -392,6 +392,20 @@ def generate_candidates(
                     )
                 )
                 continue
+            if column_stats.is_primary_key:
+                # Every PRIMARY KEY is backed by a unique B-tree, so a fresh
+                # index whose *leading* column is the key column is redundant by
+                # construction. `information_schema` hides constraints from a
+                # SELECT-only role, which let the engine propose
+                # "CREATE INDEX ... ON customers (id)" until the catalog query
+                # was fixed.
+                rejected.append(
+                    PruningRejection(
+                        f"{table_key}.{column_name}",
+                        "primary key column is already indexed by the PK constraint",
+                    )
+                )
+                continue
             if column_stats.is_json and predicate.operator not in _JSON_OPERATORS:
                 rejected.append(
                     PruningRejection(

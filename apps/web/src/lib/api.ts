@@ -102,6 +102,15 @@ function post<T>(path: string, payload: unknown): Promise<T> {
   return request<T>(path, { method: "POST", body: JSON.stringify(payload) });
 }
 
+/**
+ * Minting a stream ticket is idempotent — an unused ticket simply expires — so a
+ * transient fetch failure is safe to retry. Chromium on loopback surfaces these
+ * as `ERR_EMPTY_RESPONSE` even though the API logged a 200, and dropping the one
+ * ticket exchange would strand an otherwise healthy run.
+ */
+const STREAM_TICKET_ATTEMPTS = 4;
+const STREAM_TICKET_BACKOFF_MS = 150;
+
 const V1 = "/api/v1";
 
 export const api = {
@@ -139,8 +148,24 @@ export const api = {
     ),
 
   /** Trade the bearer for a single-use, run-scoped WebSocket ticket. */
-  streamTicket: (runId: string): Promise<StreamTicket> =>
-    post<StreamTicket>(`${V1}/runs/${encodeURIComponent(runId)}/stream-ticket`, {}),
+  streamTicket: async (runId: string): Promise<StreamTicket> => {
+    const path = `${V1}/runs/${encodeURIComponent(runId)}/stream-ticket`;
+    let lastError: ApiError | null = null;
+    for (let attempt = 0; attempt < STREAM_TICKET_ATTEMPTS; attempt += 1) {
+      try {
+        return await post<StreamTicket>(path, {});
+      } catch (error) {
+        // A real answer (401/403/404) means the run is unknown or unowned;
+        // only a status-0 transport failure is worth another attempt.
+        if (!(error instanceof ApiError) || error.status !== 0) throw error;
+        lastError = error;
+        await new Promise((resolve) =>
+          setTimeout(resolve, STREAM_TICKET_BACKOFF_MS * (attempt + 1)),
+        );
+      }
+    }
+    throw lastError ?? new ApiError(0, null, "Cannot mint a stream ticket.");
+  },
 };
 
 /**

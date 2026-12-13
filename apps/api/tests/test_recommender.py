@@ -66,3 +66,27 @@ def test_heuristic_recommendation_claims_no_model_output() -> None:
     validated = validate_sql(SQL, 10_000)
     for rec in recommend_indexes(validated, TABLES, "balanced"):
         assert rec.basis.predicted_speedup == "heuristic_estimate"
+
+def test_primary_key_columns_do_not_lead_recommended_indexes() -> None:
+    """A PK is already uniquely indexed; leading with it duplicates the index."""
+    tables = [
+        TableSchema(
+            name="orders",
+            schema_name="public",
+            row_estimate=250_000,
+            columns=[
+                ColumnSchema(
+                    name=name,
+                    data_type="bigint" if name == "id" else "text",
+                    is_nullable=True,
+                    is_primary_key=name == "id",
+                    existing_indexes=[],
+                )
+                for name in ("id", "user_id", "status", "created_at")
+            ],
+        )
+    ]
+    validated = validate_sql(SQL, 10_000)
+
+    for item in recommend_indexes(validated, tables, "balanced"):
+        assert item.target_columns[0] != "id"

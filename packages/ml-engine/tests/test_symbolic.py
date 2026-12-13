@@ -137,3 +137,22 @@ def test_no_predicates_returns_empty_result(catalog: SchemaCatalog) -> None:
     result = generate_candidates("SELECT id FROM orders", catalog)
     assert result.candidates == ()
     assert result.rejected
+
+def test_primary_key_columns_never_lead_a_candidate(catalog: SchemaCatalog) -> None:
+    """A PK already has a unique B-tree; proposing another index is redundant.
+
+    PostgreSQL hides table constraints from a SELECT-only role in
+    ``information_schema``, so ``is_primary_key`` used to arrive as False and the
+    engine emitted ``CREATE INDEX ... ON customers (id)``.
+    """
+    result = generate_candidates(
+        "SELECT c.email FROM orders o JOIN customers c ON c.id = o.customer_id",
+        catalog,
+    )
+
+    leading = {candidate.columns[0] for candidate in result.candidates}
+    assert "id" not in leading
+    assert any(
+        rejection.reason == "primary key column is already indexed by the PK constraint"
+        for rejection in result.rejected
+    )

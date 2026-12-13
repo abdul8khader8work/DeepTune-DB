@@ -184,6 +184,9 @@ export interface AnalysisResult {
     hypopg: number;
     offline_builder: number;
   };
+  /** B1: target planner fingerprint + divergence from the training GUCs. */
+  guc_fingerprint?: string | null;
+  guc_divergence?: boolean;
   attention: AttentionHotspot[];
   symbolic_trace: string[];
   rejected_candidates: RejectedCandidate[];

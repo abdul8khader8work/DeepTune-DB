@@ -4,7 +4,7 @@ import pytest
 
 from src.core.config import Settings
 from src.db.shadow import ShadowUnavailable
-from src.schemas.analysis import DAGNode, IndexRecommendation
+from src.schemas.analysis import AnalysisResult, DAGNode, IndexRecommendation
 from src.services import pipeline
 
 NODES = [
@@ -111,3 +111,43 @@ async def test_maintenance_can_be_switched_off(
         disabled,
     )
     assert calls == []
+
+
+def test_analysis_result_accepts_live_guc_metadata() -> None:
+    """A live run supplies GUC provenance; the strict contract must accept it.
+
+    The pipeline has always computed ``guc_fingerprint``/``guc_divergence``;
+    before this regression test the strict ``AnalysisResult`` rejected them with
+    ``extra_forbidden``, so every live demo fell back to the golden path.
+    """
+
+    result = AnalysisResult(
+        run_id="run-1",
+        status="completed",
+        engine="heuristic",
+        original_metrics=METRICS,
+        optimized_metrics=METRICS,
+        original_dag=NODES,
+        optimized_dag=NODES,
+        edges=[],
+        recommendations=[RECOMMENDATION],
+        guc_fingerprint="0bd752064e47d877",
+        guc_divergence=False,
+    )
+
+    assert result.guc_fingerprint == "0bd752064e47d877"
+    assert result.guc_divergence is False
+    assert "guc_fingerprint" in result.model_dump()
+
+def test_measured_pair_recomputes_the_headline_speedup() -> None:
+    """Before/after and the headline ratio must come from the same measurement.
+
+    The shadow database re-measures the winner and replaces ``optimized_metrics``
+    with real milliseconds. The model's predicted 1.10x must not survive next to
+    a measured "23.1 ms -> 26.1 ms" pair.
+    """
+
+    assert pipeline._measured_speedup(23.138, 26.062, 1.1) == 0.89
+    assert pipeline._measured_speedup(400.0, 50.0, 1.1) == 8.0
+    assert pipeline._measured_speedup(0.0, 26.062, 1.1) == 1.1
+    assert pipeline._measured_speedup(23.138, 0.0, 1.1) == 1.1

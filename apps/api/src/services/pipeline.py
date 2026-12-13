@@ -92,6 +92,19 @@ def _metrics(cost: float, time_ms: float) -> dict[str, float]:
     return {"cost": round(cost, 2), "time_ms": round(time_ms, 3)}
 
 
+def _measured_speedup(before_ms: float, after_ms: float, fallback: float) -> float:
+    """Headline ratio for a measured pair, or ``fallback`` when either is missing.
+
+    The UI renders ``original_metrics``, ``optimized_metrics`` and
+    ``speedup_factor`` side by side. Once the shadow database has measured the
+    winner, the ratio has to come from the same measurement, otherwise a run can
+    claim "1.10x faster" above a "23 ms -> 26 ms" pair.
+    """
+    if before_ms > 0 and after_ms > 0:
+        return round(before_ms / after_ms, 2)
+    return fallback
+
+
 async def _refresh_target_statistics(
     stored: StoredConnection, settings: Settings
 ) -> None:
@@ -413,6 +426,10 @@ async def _execute(
     optimized_metrics = stage.optimized_metrics
     validated_recommendations = stage.recommendations
     edges = stage.edges
+    #: Headline ratio. It must describe the same pair of numbers the UI renders,
+    #: so it is recomputed from the shadow measurement below whenever validation
+    #: replaces the model's estimate.
+    reported_speedup = stage.speedup
 
     # A2: plan stability — baseline SteadyStateResult.plan_stable is the default;
     # the cheap check in _validate_candidates may refine it.
@@ -440,6 +457,13 @@ async def _execute(
             optimized_nodes = shadow_dag.nodes
             edges = shadow_dag.edges
             optimized_metrics = shadow_metrics
+            # The model's predicted ratio no longer matches the measured pair:
+            # reporting 1.10x next to "23 ms -> 26 ms" would be self-contradictory.
+            reported_speedup = _measured_speedup(
+                baseline.execution_time_ms,
+                float(shadow_metrics.get("time_ms", 0.0) or 0.0),
+                stage.speedup,
+            )
     elif stage.recommendations:
         logger.info("Shadow validation disabled; returning unvalidated candidates")
 
@@ -479,7 +503,7 @@ async def _execute(
         attention=stage.attention,
         symbolic_trace=stage.trace,
         rejected_candidates=stage.rejected,
-        speedup_factor=stage.speedup,
+        speedup_factor=reported_speedup,
         symbolic_candidate_count=stage.symbolic_count,
     )
     states = [

@@ -35,15 +35,20 @@ LEFT JOIN pg_class AS pc
     ON pc.relnamespace = n.oid
    AND pc.relname = t.table_name
 LEFT JOIN LATERAL (
-    SELECT kcu.column_name
-    FROM information_schema.table_constraints AS tc
-    JOIN information_schema.key_column_usage AS kcu
-        ON kcu.constraint_name = tc.constraint_name
-       AND kcu.constraint_schema = tc.constraint_schema
-    WHERE tc.constraint_type = 'PRIMARY KEY'
-      AND tc.table_schema = t.table_schema
-      AND tc.table_name = t.table_name
-      AND kcu.column_name = c.column_name
+    -- pg_catalog, not information_schema: the information_schema constraint
+    -- views only expose constraints to the table owner or to a role holding a
+    -- privilege other than SELECT. The optimizer connects with a SELECT-only
+    -- role, so an information_schema join silently reports every column as
+    -- "not a primary key" and the symbolic engine then proposes an index on a
+    -- column that is already uniquely indexed.
+    SELECT a.attname AS column_name
+    FROM pg_index AS i
+    JOIN pg_attribute AS a
+        ON a.attrelid = i.indrelid
+       AND a.attnum = ANY (i.indkey)
+    WHERE i.indrelid = pc.oid
+      AND i.indisprimary
+      AND a.attname = c.column_name
     LIMIT 1
 ) AS pk ON true
 LEFT JOIN LATERAL (
@@ -64,7 +69,10 @@ LEFT JOIN LATERAL (
       AND ia.attname = c.column_name
 ) AS ix ON true
 LEFT JOIN LATERAL (
-    SELECT most_common_vals::text[] AS mcv, most_common_freqs::real[] AS mcf
+    -- ``pg_stats.most_common_vals`` is anyarray. PostgreSQL 18 rejects a direct
+    -- ``anyarray::text[]`` cast at prepare time (PG 16 accepts it), so hop
+    -- through text, which keeps the query portable across both versions.
+    SELECT most_common_vals::text::text[] AS mcv, most_common_freqs::real[] AS mcf
     FROM pg_stats
     WHERE schemaname = t.table_schema
       AND tablename = t.table_name

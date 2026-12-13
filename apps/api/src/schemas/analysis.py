@@ -137,6 +137,11 @@ class AnalysisResult(StrictModel):
     recommendations: list[IndexRecommendation]
     plan_provenance: PlanProvenance = Field(default_factory=PlanProvenance)
     plan_stable: bool = True
+    #: B1: target planner fingerprint and whether it diverges from training.
+    #: The pipeline has always computed these; the strict contract must accept
+    #: them or a live run fails with extra_forbidden.
+    guc_fingerprint: str | None = None
+    guc_divergence: bool = False
     attention: list[AttentionHotspot] = []
     symbolic_trace: list[str] = []
     rejected_candidates: list[RejectedCandidate] = []

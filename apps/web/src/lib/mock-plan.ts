@@ -285,27 +285,31 @@ export const planMetrics = {
   nodeCount: planNodes.length,
 } as const;
 
-export const recommendationSql = `CREATE INDEX CONCURRENTLY idx_orders_customer_date
-  ON orders (customer_id, order_date DESC)
-  INCLUDE (status, total)
-  WHERE status = 'paid';`;
+export const recommendationSql = `CREATE INDEX CONCURRENTLY idx_orders_status_customer_id
+  ON orders (status, customer_id)
+  INCLUDE (total_cents);`;
 
 export const migrationSql = `-- DeepTune migration — review before applying
 BEGIN;
 
-CREATE INDEX CONCURRENTLY idx_orders_customer_date
-  ON orders (customer_id, order_date DESC)
-  INCLUDE (status, total)
-  WHERE status = 'paid';
+CREATE INDEX CONCURRENTLY idx_orders_status_customer_id
+  ON orders (status, customer_id)
+  INCLUDE (total_cents);
 
 COMMIT;`;
 
-export const initialQuery = `SELECT c.name,
-       SUM(o.total) AS revenue
+/**
+ * The demo lives in `infra/postgres/demo.sql`, whose `created_at` values are
+ * fixed at seed time. A rolling `now() - interval '30 days'` window therefore
+ * stops matching anything once the database is older than a month, so the
+ * sample filters on `status` alone and always returns rows.
+ */
+export const initialQuery = `SELECT c.country,
+       COUNT(*) AS order_count,
+       SUM(o.total_cents) AS revenue_cents
 FROM orders o
 JOIN customers c ON c.id = o.customer_id
-WHERE o.order_date >= now() - interval '30 days'
-  AND o.status = 'paid'
-GROUP BY c.name
-ORDER BY revenue DESC
+WHERE o.status = 'paid'
+GROUP BY c.country
+ORDER BY revenue_cents DESC
 LIMIT 20;`;

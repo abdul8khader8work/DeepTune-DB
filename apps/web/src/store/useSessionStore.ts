@@ -119,6 +119,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   ensureConnection: async () => {
     const existing = get().connectionId;
     if (existing) return existing;
+    // The mount-time health probe is what injects the demo credential. Clicking
+    // Run before it resolves used to fall through to POST /databases/connect
+    // with the stale build-time token in .env.local and return 401.
+    if (get().health === null) await get().refresh();
     return get().connect();
   },
 }));

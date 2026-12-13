@@ -155,7 +155,16 @@ def recommend_indexes(
 
         columns = _dedupe(
             bucket.equality + bucket.join + bucket.range + bucket.ordering
-        )[:max_columns]
+        )
+        # A PRIMARY KEY is already backed by a unique B-tree; leading with a key
+        # column would only duplicate it. Only the *leading* columns matter, and
+        # this recommender always builds left prefixes, so drop them outright.
+        key_columns = {
+            column.name for column in table.columns if column.is_primary_key
+        }
+        columns = [column for column in columns if column not in key_columns][
+            :max_columns
+        ]
         if not columns:
             continue
 
